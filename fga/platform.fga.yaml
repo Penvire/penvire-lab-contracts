@@ -7,13 +7,15 @@ tuples:
   - { user: 'user:status', relation: account_set_status, object: 'platform:global' }
   - { user: 'user:editor', relation: account_edit_details, object: 'platform:global' }
   - { user: 'user:deleter', relation: account_delete, object: 'platform:global' }
+  - { user: 'user:revoker', relation: revoke_signing_key, object: 'platform:global' }
   - { user: 'user:operator', relation: account_read, object: 'platform:global' }
   - { user: 'user:operator', relation: account_start_recovery, object: 'platform:global' }
   - { user: 'user:operator', relation: account_set_status, object: 'platform:global' }
   - { user: 'user:operator', relation: account_edit_details, object: 'platform:global' }
   - { user: 'user:operator', relation: account_delete, object: 'platform:global' }
+  - { user: 'user:operator', relation: revoke_signing_key, object: 'platform:global' }
 tests:
-  - name: Only the admin can manage grants, even when an operator has every account permission
+  - name: Only the admin can manage grants, even when an operator has every platform permission
     check:
       - users: ['user:alice', 'user:operator']
         object: platform:global
@@ -23,6 +25,7 @@ tests:
           account_set_status: true
           account_edit_details: true
           account_delete: true
+          revoke_signing_key: true
       - user: user:alice
         object: platform:global
         assertions: { manage_platform_grants: true }
@@ -39,6 +42,7 @@ tests:
           account_set_status: false
           account_edit_details: false
           account_delete: false
+          revoke_signing_key: false
           manage_platform_grants: false
       - user: user:recovery
         object: platform:global
@@ -48,6 +52,7 @@ tests:
           account_set_status: false
           account_edit_details: false
           account_delete: false
+          revoke_signing_key: false
           manage_platform_grants: false
       - user: user:status
         object: platform:global
@@ -57,6 +62,7 @@ tests:
           account_set_status: true
           account_edit_details: false
           account_delete: false
+          revoke_signing_key: false
           manage_platform_grants: false
       - user: user:editor
         object: platform:global
@@ -66,6 +72,7 @@ tests:
           account_set_status: false
           account_edit_details: true
           account_delete: false
+          revoke_signing_key: false
           manage_platform_grants: false
       - user: user:deleter
         object: platform:global
@@ -75,6 +82,17 @@ tests:
           account_set_status: false
           account_edit_details: false
           account_delete: true
+          revoke_signing_key: false
+          manage_platform_grants: false
+      - user: user:revoker
+        object: platform:global
+        assertions:
+          account_read: false
+          account_start_recovery: false
+          account_set_status: false
+          account_edit_details: false
+          account_delete: false
+          revoke_signing_key: true
           manage_platform_grants: false
   - name: Neither an ungranted human nor a client sharing the admin identifier has access
     check:
@@ -86,4 +104,5 @@ tests:
           account_set_status: false
           account_edit_details: false
           account_delete: false
+          revoke_signing_key: false
           manage_platform_grants: false

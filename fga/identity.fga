@@ -17,5 +17,7 @@ type platform
     define account_edit_details: [user] or admin
     # Delete an Identity account globally.
     define account_delete: [user] or admin
+    # Revoke an Identity signing key immediately.
+    define revoke_signing_key: [user] or admin
     # Identity must check this before granting or revoking any platform role or permission.
     define manage_platform_grants: admin
