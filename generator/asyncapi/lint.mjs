@@ -10,7 +10,14 @@ import YAML from 'yaml';
 import { Parser, fromFile } from '@asyncapi/parser';
 import { AvroSchemaParser } from '@asyncapi/avro-schema-parser';
 import { eventServices, print, services as apiServices } from '../lib/tools.mjs';
-import { GENERATOR_SOURCES, generatorHash, staleServices } from './generator-hash.js';
+import {
+  GENERATOR_BUILD_SCRIPT,
+  GENERATOR_SOURCES,
+  VERSION_CATALOG,
+  catalogSlice,
+  generatorHash,
+  staleServices,
+} from './generator-hash.js';
 import { auditFullName, auditRules, eventRules, missingAuditProducers } from './rules.js';
 
 const ERROR = 0;
@@ -41,13 +48,17 @@ function latestAuditSchema(service) {
 }
 
 function generatorFiles() {
-  return GENERATOR_SOURCES.flatMap((source) => {
+  const sourceFiles = GENERATOR_SOURCES.flatMap((source) => {
     const files = fs.statSync(source).isDirectory()
       ? fs.readdirSync(source, { recursive: true }).map((file) => path.join(source, file))
       : [source];
     return files.filter((file) => fs.statSync(file).isFile())
       .map((file) => ({ path: file, content: fs.readFileSync(file, 'utf8') }));
   });
+  const buildScript = fs.readFileSync(GENERATOR_BUILD_SCRIPT, 'utf8');
+  const catalogToml = fs.readFileSync(VERSION_CATALOG, 'utf8');
+  sourceFiles.push({ path: VERSION_CATALOG, content: catalogSlice(buildScript, catalogToml) });
+  return sourceFiles;
 }
 
 const services = eventServices('.');
