@@ -5,8 +5,8 @@ info:
   description: >-
     The lab's own OpenID provider. These endpoints let clients and services
     discover Identity's configuration and the keys that verify its tokens,
-    run the OAuth 2.0 Authorization Code flow with PKCE, and sign users in
-    through a multi-step login flow.
+    and let users sign in to clients through the OpenID Connect
+    Authorization Code flow with PKCE, on Identity's own login pages.
   license:
     name: Apache-2.0
     identifier: Apache-2.0
@@ -18,17 +18,18 @@ tags:
     description: OpenID Connect discovery and token verification keys.
   - name: OAuth
     description: >-
-      OAuth 2.0 Authorization Code flow with PKCE (`S256`) and OpenID Connect
-      for public clients (`token_endpoint_auth_method=none`).
+      OpenID Connect Authorization Code flow with PKCE (`S256`) for public
+      clients (`token_endpoint_auth_method=none`).
   - name: Login
     description: >-
-      Identity's own HTML login pages behind the authorization endpoint
-      (OpenID Connect Authorization Code flow). Each page posts an HTML form
-      and Identity answers with a redirect to the next step or back to the
-      client. A server-side login flow pins the authorization request
-      (client, redirect URI, PKCE challenge, scopes, audience, state and
-      nonce) while the user passes each step: credentials, then a second
-      factor if the account needs one.
+      Identity's server-rendered login pages, modelled on Keycloak's login
+      actions. The authorization endpoint starts an authentication session,
+      bound to the browser by the `AUTH_SESSION_ID` cookie, and renders the
+      first step. Each page posts its form to the login action URL that the
+      page itself carries; Identity answers with the next step's page, or
+      redirects to the client once the user is authenticated. Steps are
+      server-side executions (password, then a second factor if the account
+      has one), so new factors need no contract change.
 paths:
   /.well-known/openid-configuration:
     get:
@@ -69,111 +70,58 @@ paths:
       operationId: authorize
       summary: Start an authorization request
       description: >-
-        OpenID Connect Authorization Code flow with PKCE (RFC 6749 §4.1,
-        RFC 7636). A valid request creates a short-lived login flow and
-        redirects the browser to Identity's login page. Once the user signs
-        in, Identity redirects to `redirect_uri` with the authorization code.
+        OpenID Connect Authorization Code flow with PKCE (OpenID Connect Core
+        §3.1.2, RFC 7636). If the browser has a valid Identity session and
+        `prompt` does not ask for a login, Identity redirects to
+        `redirect_uri` with the code at once. Otherwise it starts an
+        authentication session and renders the login page.
       tags:
         - OAuth
       x-penvire-audience: protocol
       security: []
       parameters:
-        - name: response_type
-          in: query
-          required: true
-          description: Always `code`.
-          schema:
-            type: string
-          example: code
-        - name: client_id
-          in: query
-          required: true
-          description: The registered public client.
-          schema:
-            type: string
-        - name: redirect_uri
-          in: query
-          required: true
-          description: One of the client's registered redirect URIs, compared exactly.
-          schema:
-            type: string
-            format: uri
-        - name: scope
-          in: query
-          required: true
-          description: Space-delimited scopes; must include `openid`.
-          schema:
-            type: string
-          example: openid
-        - name: audience
-          in: query
-          required: true
-          description: The API the access token is issued for (its `aud` claim).
-          schema:
-            type: string
-        - name: code_challenge
-          in: query
-          required: true
-          description: >-
-            PKCE challenge: base64url-encoded SHA-256 of the code verifier,
-            without padding.
-          schema:
-            type: string
-        - name: code_challenge_method
-          in: query
-          required: true
-          description: Always `S256`; `plain` is rejected.
-          schema:
-            type: string
-          example: S256
-        - name: state
-          in: query
-          required: false
-          description: Opaque client value, returned unchanged on the final redirect.
-          schema:
-            type: string
-        - name: nonce
-          in: query
-          required: false
-          description: Replay protection value, copied into the ID token's `nonce` claim.
-          schema:
-            type: string
+        - $ref: '#/components/parameters/ResponseType'
+        - $ref: '#/components/parameters/ClientId'
+        - $ref: '#/components/parameters/RedirectUri'
+        - $ref: '#/components/parameters/Scope'
+        - $ref: '#/components/parameters/Audience'
+        - $ref: '#/components/parameters/CodeChallenge'
+        - $ref: '#/components/parameters/CodeChallengeMethod'
+        - $ref: '#/components/parameters/State'
+        - $ref: '#/components/parameters/Nonce'
+        - $ref: '#/components/parameters/Prompt'
+        - $ref: '#/components/parameters/LoginHint'
+        - $ref: '#/components/parameters/MaxAge'
       responses:
+        '200':
+          $ref: '#/components/responses/LoginPage'
         '302':
-          description: >-
-            The request is valid. Identity created a login flow and redirects
-            to its login page, `/login?flow=<flowId>`.
-          headers:
-            Location:
-              description: The login page for the new flow.
-              schema:
-                type: string
-                format: uri-reference
-        '303':
-          description: >-
-            The client and redirect URI are verified but the request is not
-            valid. Identity redirects to `redirect_uri` with `error`,
-            `error_description` and, if given, `state` (RFC 6749 §4.1.2.1).
-          headers:
-            Location:
-              description: The client's redirect URI with the error parameters.
-              schema:
-                type: string
-                format: uri
+          $ref: '#/components/responses/AuthorizationRedirect'
         '400':
-          description: >-
-            `client_id` or `redirect_uri` is missing, unknown or not
-            registered. Identity never redirects to an unverified redirect URI,
-            so it answers directly.
-          headers:
-            Cache-Control:
-              $ref: '#/components/headers/CacheControlNoStore'
-            Pragma:
-              $ref: '#/components/headers/PragmaNoCache'
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/OAuthErrorResponse'
+          $ref: '#/components/responses/AuthorizationErrorPage'
+    post:
+      operationId: authorizeWithForm
+      summary: Start an authorization request from a form post
+      description: >-
+        The same as `GET /authorize`, with the parameters form-encoded in the
+        body (OpenID Connect Core §3.1.2.1).
+      tags:
+        - OAuth
+      x-penvire-audience: protocol
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/AuthorizationRequest'
+      responses:
+        '200':
+          $ref: '#/components/responses/LoginPage'
+        '302':
+          $ref: '#/components/responses/AuthorizationRedirect'
+        '400':
+          $ref: '#/components/responses/AuthorizationErrorPage'
   /token:
     post:
       operationId: exchangeToken
@@ -218,163 +166,212 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/OAuthErrorResponse'
-  /login:
+        '401':
+          description: The client is unknown (`invalid_client`, RFC 6749 §5.2).
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+            Pragma:
+              $ref: '#/components/headers/PragmaNoCache'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OAuthErrorResponse'
+  /login-actions/authenticate:
     get:
-      operationId: showLoginPage
-      summary: Show the login page
+      operationId: showLoginStep
+      summary: Show the current login step
       description: >-
-        HTML login page for a login flow, the target of the authorization
-        endpoint's redirect. The page posts its form to `POST /login`.
+        Renders the current step of the authentication session again, for a
+        reload or the browser's back button. If the session already finished,
+        Identity redirects to the client.
       tags:
         - Login
       x-penvire-audience: protocol
       security: []
       parameters:
-        - $ref: '#/components/parameters/FlowQuery'
+        - $ref: '#/components/parameters/AuthSessionCookie'
+        - $ref: '#/components/parameters/LoginClientId'
+        - $ref: '#/components/parameters/TabId'
+        - name: execution
+          in: query
+          required: false
+          description: The step to show; defaults to the session's current step.
+          schema:
+            type: string
       responses:
         '200':
           $ref: '#/components/responses/LoginPage'
-        '404':
-          $ref: '#/components/responses/FlowNotFound'
-        '410':
-          $ref: '#/components/responses/FlowGone'
-    post:
-      operationId: submitLogin
-      summary: Submit the login form
-      description: >-
-        Checks the username or email and password. If the account needs no
-        second factor, the flow completes and Identity redirects to the
-        client's redirect URI with `code` and, if given, `state`. Otherwise it
-        redirects to the second-factor page of the same flow.
-      tags:
-        - Login
-      x-penvire-audience: protocol
-      security: []
-      requestBody:
-        required: true
-        content:
-          application/x-www-form-urlencoded:
-            schema:
-              $ref: '#/components/schemas/LoginForm'
-      responses:
-        '303':
-          description: >-
-            The credentials are valid. `Location` is the client's redirect URI
-            with the authorization code, or `/login/second-factor?flow=<flowId>`.
-          headers:
-            Location:
-              $ref: '#/components/headers/LoginLocation'
+        '302':
+          $ref: '#/components/responses/AuthorizationRedirect'
         '400':
-          description: The form is malformed. The page shows the form again with an error.
-          content:
-            text/html:
-              schema:
-                $ref: '#/components/schemas/HtmlPage'
-        '401':
-          description: >-
-            The credentials are invalid. The page shows the form again with an
-            error; the flow stays open for another attempt.
-          content:
-            text/html:
-              schema:
-                $ref: '#/components/schemas/HtmlPage'
-        '404':
-          $ref: '#/components/responses/FlowNotFound'
-        '409':
-          description: The flow is not waiting for credentials (`AWAITING_CREDENTIALS`).
-          content:
-            text/html:
-              schema:
-                $ref: '#/components/schemas/HtmlPage'
-        '410':
-          $ref: '#/components/responses/FlowGone'
-  /login/second-factor:
-    get:
-      operationId: showSecondFactorPage
-      summary: Show the second-factor page
+          $ref: '#/components/responses/LoginErrorPage'
+    post:
+      operationId: submitLoginStep
+      summary: Submit a login step
       description: >-
-        HTML page that asks for a second factor in a flow waiting for one. The
-        page offers the account's methods and posts its form to
-        `POST /login/second-factor`.
+        Submits the form of one step. The page renders this URL, with every
+        query parameter, as its form action; clients never build it. Which
+        form fields apply depends on the step: `username` and `password` for
+        the password step, `otp` for a one-time or recovery code, `assertion`
+        for WebAuthn. If the input is wrong, Identity renders the same step
+        again with an error. If another step follows, it renders that step.
+        Once the user is authenticated, it redirects to the client.
       tags:
         - Login
       x-penvire-audience: protocol
       security: []
       parameters:
-        - $ref: '#/components/parameters/FlowQuery'
-      responses:
-        '200':
-          $ref: '#/components/responses/LoginPage'
-        '404':
-          $ref: '#/components/responses/FlowNotFound'
-        '409':
-          description: The flow is not waiting for a second factor (`AWAITING_SECOND_FACTOR`).
-          content:
-            text/html:
-              schema:
-                $ref: '#/components/schemas/HtmlPage'
-        '410':
-          $ref: '#/components/responses/FlowGone'
-    post:
-      operationId: submitSecondFactor
-      summary: Submit the second-factor form
-      description: >-
-        Checks the second factor. On success the flow completes and Identity
-        redirects to the client's redirect URI with `code` and, if given,
-        `state`. Until second factors are implemented, Identity answers `501`.
-      tags:
-        - Login
-      x-penvire-audience: protocol
-      security: []
+        - $ref: '#/components/parameters/AuthSessionCookie'
+        - $ref: '#/components/parameters/LoginClientId'
+        - $ref: '#/components/parameters/TabId'
+        - name: session_code
+          in: query
+          required: true
+          description: >-
+            One-time code of the rendered page. It changes with every page, so
+            a form can be submitted only once and a stale page is rejected.
+          schema:
+            type: string
+        - name: execution
+          in: query
+          required: true
+          description: The step the form belongs to, as rendered by the page.
+          schema:
+            type: string
       requestBody:
         required: true
         content:
           application/x-www-form-urlencoded:
             schema:
-              $ref: '#/components/schemas/SecondFactorForm'
+              $ref: '#/components/schemas/LoginStepForm'
       responses:
-        '303':
-          description: The second factor is valid. `Location` is the client's redirect URI with the authorization code.
-          headers:
-            Location:
-              $ref: '#/components/headers/LoginLocation'
+        '200':
+          $ref: '#/components/responses/LoginPage'
+        '302':
+          $ref: '#/components/responses/AuthorizationRedirect'
         '400':
-          description: >-
-            The form is malformed, or the method is not available for this
-            account. The page shows the form again with an error.
-          content:
-            text/html:
-              schema:
-                $ref: '#/components/schemas/HtmlPage'
-        '401':
-          description: The second factor is invalid. The page shows the form again with an error.
-          content:
-            text/html:
-              schema:
-                $ref: '#/components/schemas/HtmlPage'
-        '404':
-          $ref: '#/components/responses/FlowNotFound'
-        '409':
-          description: The flow is not waiting for a second factor (`AWAITING_SECOND_FACTOR`).
-          content:
-            text/html:
-              schema:
-                $ref: '#/components/schemas/HtmlPage'
-        '410':
-          $ref: '#/components/responses/FlowGone'
-        '501':
-          description: Second-factor verification is not implemented yet.
-          content:
-            text/html:
-              schema:
-                $ref: '#/components/schemas/HtmlPage'
+          $ref: '#/components/responses/LoginErrorPage'
 components:
   parameters:
-    FlowQuery:
-      name: flow
+    ResponseType:
+      name: response_type
       in: query
       required: true
-      description: The login flow, as created by the authorization endpoint.
+      description: Always `code`.
+      schema:
+        type: string
+      example: code
+    ClientId:
+      name: client_id
+      in: query
+      required: true
+      description: The registered public client.
+      schema:
+        type: string
+    RedirectUri:
+      name: redirect_uri
+      in: query
+      required: true
+      description: One of the client's registered redirect URIs, compared exactly.
+      schema:
+        type: string
+        format: uri
+    Scope:
+      name: scope
+      in: query
+      required: true
+      description: Space-delimited scopes; must include `openid`.
+      schema:
+        type: string
+      example: openid
+    Audience:
+      name: audience
+      in: query
+      required: true
+      description: The API the access token is issued for (its `aud` claim).
+      schema:
+        type: string
+    CodeChallenge:
+      name: code_challenge
+      in: query
+      required: true
+      description: >-
+        PKCE challenge: base64url-encoded SHA-256 of the code verifier,
+        without padding.
+      schema:
+        type: string
+    CodeChallengeMethod:
+      name: code_challenge_method
+      in: query
+      required: true
+      description: Always `S256`; `plain` is rejected.
+      schema:
+        type: string
+      example: S256
+    State:
+      name: state
+      in: query
+      required: false
+      description: Opaque client value, returned unchanged on the redirect.
+      schema:
+        type: string
+    Nonce:
+      name: nonce
+      in: query
+      required: false
+      description: Replay protection value, copied into the ID token's `nonce` claim.
+      schema:
+        type: string
+    Prompt:
+      name: prompt
+      in: query
+      required: false
+      description: >-
+        Space-delimited: `none` redirects with `login_required` instead of
+        showing a page when the browser has no session; `login` asks for a
+        login even when it has one.
+      schema:
+        type: string
+    LoginHint:
+      name: login_hint
+      in: query
+      required: false
+      description: Username or email address to prefill on the login page.
+      schema:
+        type: string
+    MaxAge:
+      name: max_age
+      in: query
+      required: false
+      description: >-
+        Maximum seconds since the user last authenticated; older sessions must
+        log in again.
+      schema:
+        type: integer
+        format: int64
+        minimum: 0
+    AuthSessionCookie:
+      name: AUTH_SESSION_ID
+      in: cookie
+      required: true
+      description: The browser's authentication session, set by the authorization endpoint.
+      schema:
+        type: string
+    LoginClientId:
+      name: client_id
+      in: query
+      required: true
+      description: The client of the authorization request.
+      schema:
+        type: string
+    TabId:
+      name: tab_id
+      in: query
+      required: true
+      description: >-
+        The authorization request within the browser's authentication
+        session, so logins in several tabs do not interfere.
       schema:
         type: string
   headers:
@@ -388,14 +385,53 @@ components:
       schema:
         type: string
         example: no-cache
-    LoginLocation:
-      description: The next page of the flow, or the client's redirect URI.
+    SetAuthSessionCookie:
+      description: >-
+        `AUTH_SESSION_ID`, binding the authentication session to the browser
+        (`HttpOnly`, `Secure`, `SameSite=Lax`, path `/login-actions`).
       schema:
         type: string
-        format: uri-reference
+    SetIdentitySessionCookie:
+      description: >-
+        On a successful login: `IDENTITY_SESSION`, the browser's Identity
+        session, which lets later authorization requests skip the login page
+        (`HttpOnly`, `Secure`, `SameSite=Lax`).
+      schema:
+        type: string
   responses:
     LoginPage:
-      description: The page for the flow's current step.
+      description: >-
+        The login page for the current step, with the step's form and its
+        login action URL, and an error message when the last input was wrong.
+      headers:
+        Cache-Control:
+          $ref: '#/components/headers/CacheControlNoStore'
+        Set-Cookie:
+          $ref: '#/components/headers/SetAuthSessionCookie'
+      content:
+        text/html:
+          schema:
+            $ref: '#/components/schemas/HtmlPage'
+    AuthorizationRedirect:
+      description: >-
+        Redirect to the client's verified redirect URI (RFC 6749 §4.1.2,
+        RFC 9207). On success it carries `code`, `iss` and, if given, `state`.
+        On an error it carries `error`, `error_description`, `iss` and, if
+        given, `state`; for example `login_required` for `prompt=none` without
+        a session, or `invalid_request` for a bad PKCE challenge.
+      headers:
+        Location:
+          description: The client's redirect URI with the response parameters.
+          schema:
+            type: string
+            format: uri
+        Set-Cookie:
+          $ref: '#/components/headers/SetIdentitySessionCookie'
+    AuthorizationErrorPage:
+      description: >-
+        `client_id` or `redirect_uri` is missing, unknown or not registered.
+        Identity never redirects to an unverified redirect URI, so it shows an
+        error page instead (RFC 6749 §4.1.2.1).
       headers:
         Cache-Control:
           $ref: '#/components/headers/CacheControlNoStore'
@@ -403,21 +439,93 @@ components:
         text/html:
           schema:
             $ref: '#/components/schemas/HtmlPage'
-    FlowNotFound:
-      description: The login flow is unknown. The page explains it and links nowhere.
-      content:
-        text/html:
-          schema:
-            $ref: '#/components/schemas/HtmlPage'
-    FlowGone:
+    LoginErrorPage:
       description: >-
-        The login flow has expired or is already completed. The page tells the
-        user to start again from the application.
+        The authentication session is unknown or expired, or `session_code`
+        is invalid or already used. The page tells the user to start again
+        from the application.
+      headers:
+        Cache-Control:
+          $ref: '#/components/headers/CacheControlNoStore'
       content:
         text/html:
           schema:
             $ref: '#/components/schemas/HtmlPage'
   schemas:
+    HtmlPage:
+      type: string
+      description: An HTML document.
+    AuthorizationRequest:
+      type: object
+      description: The authorization request parameters, form-encoded.
+      required:
+        - response_type
+        - client_id
+        - redirect_uri
+        - scope
+        - audience
+        - code_challenge
+        - code_challenge_method
+      properties:
+        response_type:
+          type: string
+          description: Always `code`.
+        client_id:
+          type: string
+        redirect_uri:
+          type: string
+          format: uri
+        scope:
+          type: string
+        audience:
+          type: string
+        code_challenge:
+          type: string
+        code_challenge_method:
+          type: string
+          description: Always `S256`.
+        state:
+          type: string
+        nonce:
+          type: string
+        prompt:
+          type: string
+        login_hint:
+          type: string
+        max_age:
+          type: integer
+          format: int64
+          minimum: 0
+    LoginStepForm:
+      type: object
+      description: >-
+        The fields of a login page's form. Each step reads only its own
+        fields.
+      properties:
+        username:
+          type: string
+          description: Password step. Username or email address.
+        password:
+          type: string
+          format: password
+          description: Password step.
+        otp:
+          type: string
+          description: One-time code step (TOTP) or recovery code step.
+        credential_id:
+          type: string
+          description: The user's chosen authenticator, when the account has several.
+        assertion:
+          type: string
+          description: >-
+            WebAuthn step. The assertion from `navigator.credentials.get()`
+            as JSON (`PublicKeyCredential.toJSON()`), set by the page's
+            JavaScript.
+        cancel:
+          type: string
+          description: >-
+            Present when the user cancels; Identity redirects to the client
+            with `access_denied`.
     TokenRequest:
       type: object
       description: Token request for the `authorization_code` grant with PKCE.
@@ -485,53 +593,6 @@ components:
         error_description:
           type: string
           description: Human-readable detail for the client developer.
-    HtmlPage:
-      type: string
-      description: An HTML document.
-    SecondFactorMethod:
-      type: string
-      description: A second-factor method.
-      enum:
-        - TOTP
-        - WEBAUTHN
-        - RECOVERY_CODE
-    LoginForm:
-      type: object
-      description: The login page's form.
-      required:
-        - flow
-        - login
-        - password
-      properties:
-        flow:
-          type: string
-          description: The login flow, a hidden field of the page.
-        login:
-          type: string
-          description: Username or email address.
-        password:
-          type: string
-          format: password
-    SecondFactorForm:
-      type: object
-      description: The second-factor page's form.
-      required:
-        - flow
-        - method
-      properties:
-        flow:
-          type: string
-          description: The login flow, a hidden field of the page.
-        method:
-          $ref: '#/components/schemas/SecondFactorMethod'
-        code:
-          type: string
-          description: The one-time code for `TOTP`, or the recovery code for `RECOVERY_CODE`.
-        assertion:
-          type: string
-          description: >-
-            The WebAuthn assertion for `WEBAUTHN`, as JSON; the page's
-            JavaScript fills it in from `navigator.credentials.get()`.
     OpenIdConfiguration:
       type: object
       required:

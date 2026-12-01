@@ -1,8 +1,0 @@
-# These endpoints answer with redirects only: the authorization endpoint
-# (RFC 6749 §4.1.1) and the login form posts, which redirect to the next step
-# or back to the client.
-openapi/identity/openapi.yaml:
-  operation-2xx-response:
-    - '#/paths/~1authorize/get/responses'
-    - '#/paths/~1login/post/responses'
-    - '#/paths/~1login~1second-factor/post/responses'
