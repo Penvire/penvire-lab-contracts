@@ -1,0 +1,5 @@
+# The authorization endpoint answers with redirects only (RFC 6749 §4.1.1):
+# 302 to the login UI, 303 back to the client with an error.
+openapi/identity/openapi.yaml:
+  operation-2xx-response:
+    - '#/paths/~1authorize/get/responses'

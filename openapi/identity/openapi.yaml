@@ -4,7 +4,9 @@ info:
   version: 0.2.0
   description: >-
     The lab's own OpenID provider. These endpoints let clients and services
-    discover Identity's configuration and the keys that verify its tokens.
+    discover Identity's configuration and the keys that verify its tokens,
+    run the OAuth 2.0 Authorization Code flow with PKCE, and sign users in
+    through a multi-step login flow.
   license:
     name: Apache-2.0
     identifier: Apache-2.0
@@ -14,6 +16,16 @@ servers:
 tags:
   - name: Discovery
     description: OpenID Connect discovery and token verification keys.
+  - name: OAuth
+    description: >-
+      OAuth 2.0 Authorization Code flow with PKCE (`S256`) and OpenID Connect
+      for public clients (`token_endpoint_auth_method=none`).
+  - name: Login
+    description: >-
+      Server-side, multi-step login flow behind the authorization endpoint.
+      The flow pins the authorization request (client, redirect URI, PKCE
+      challenge, scopes, audience, state and nonce) while the user passes
+      each step: credentials, then a second factor if the account needs one.
 paths:
   /.well-known/openid-configuration:
     get:
@@ -49,8 +61,524 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/JwkSet'
+  /authorize:
+    get:
+      operationId: authorize
+      summary: Start an authorization request
+      description: >-
+        OpenID Connect Authorization Code flow with PKCE (RFC 6749 §4.1,
+        RFC 7636). A valid request creates a short-lived login flow and
+        redirects the browser to Identity's login UI. Once the user signs in,
+        the flow redirects to `redirect_uri` with the authorization code.
+      tags:
+        - OAuth
+      x-penvire-audience: protocol
+      security: []
+      parameters:
+        - name: response_type
+          in: query
+          required: true
+          description: Always `code`.
+          schema:
+            type: string
+          example: code
+        - name: client_id
+          in: query
+          required: true
+          description: The registered public client.
+          schema:
+            type: string
+        - name: redirect_uri
+          in: query
+          required: true
+          description: One of the client's registered redirect URIs, compared exactly.
+          schema:
+            type: string
+            format: uri
+        - name: scope
+          in: query
+          required: true
+          description: Space-delimited scopes; must include `openid`.
+          schema:
+            type: string
+          example: openid
+        - name: audience
+          in: query
+          required: true
+          description: The API the access token is issued for (its `aud` claim).
+          schema:
+            type: string
+        - name: code_challenge
+          in: query
+          required: true
+          description: >-
+            PKCE challenge: base64url-encoded SHA-256 of the code verifier,
+            without padding.
+          schema:
+            type: string
+        - name: code_challenge_method
+          in: query
+          required: true
+          description: Always `S256`; `plain` is rejected.
+          schema:
+            type: string
+          example: S256
+        - name: state
+          in: query
+          required: false
+          description: Opaque client value, returned unchanged on the final redirect.
+          schema:
+            type: string
+        - name: nonce
+          in: query
+          required: false
+          description: Replay protection value, copied into the ID token's `nonce` claim.
+          schema:
+            type: string
+      responses:
+        '302':
+          description: >-
+            The request is valid. Identity created a login flow and redirects
+            to its login UI, for example `/login?flow=<flowId>`.
+          headers:
+            Location:
+              description: The login UI for the new flow.
+              schema:
+                type: string
+                format: uri-reference
+        '303':
+          description: >-
+            The client and redirect URI are verified but the request is not
+            valid. Identity redirects to `redirect_uri` with `error`,
+            `error_description` and, if given, `state` (RFC 6749 §4.1.2.1).
+          headers:
+            Location:
+              description: The client's redirect URI with the error parameters.
+              schema:
+                type: string
+                format: uri
+        '400':
+          description: >-
+            `client_id` or `redirect_uri` is missing, unknown or not
+            registered. Identity never redirects to an unverified redirect URI,
+            so it answers directly.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+            Pragma:
+              $ref: '#/components/headers/PragmaNoCache'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OAuthErrorResponse'
+  /token:
+    post:
+      operationId: exchangeToken
+      summary: Exchange an authorization code for tokens
+      description: >-
+        Token endpoint for the `authorization_code` grant (RFC 6749 §4.1.3)
+        with the PKCE code verifier (RFC 7636 §4.5). Clients are public and do
+        not authenticate (`token_endpoint_auth_method=none`). The `openid`
+        scope yields an ID token next to the access token.
+      tags:
+        - OAuth
+      x-penvire-audience: protocol
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/TokenRequest'
+      responses:
+        '200':
+          description: The issued tokens.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+            Pragma:
+              $ref: '#/components/headers/PragmaNoCache'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TokenResponse'
+        '400':
+          description: >-
+            The request is invalid, or the code, redirect URI or code verifier
+            does not match (RFC 6749 §5.2).
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+            Pragma:
+              $ref: '#/components/headers/PragmaNoCache'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OAuthErrorResponse'
+  /login/flows/{flowId}:
+    get:
+      operationId: getLoginFlow
+      summary: Get a login flow
+      description: >-
+        The current state of an active login flow, so the login UI knows which
+        step to show.
+      tags:
+        - Login
+      x-penvire-audience: protocol
+      security: []
+      parameters:
+        - $ref: '#/components/parameters/FlowId'
+      responses:
+        '200':
+          description: The login flow.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LoginFlow'
+        '404':
+          $ref: '#/components/responses/FlowNotFound'
+        '410':
+          $ref: '#/components/responses/FlowGone'
+  /login/flows/{flowId}/credentials:
+    post:
+      operationId: submitLoginCredentials
+      summary: Submit login credentials
+      description: >-
+        Submits the user's username or email and password. If the account
+        needs no second factor, the flow completes and the response carries
+        the redirect to the client with the authorization code. Otherwise the
+        flow waits for a second factor.
+      tags:
+        - Login
+      x-penvire-audience: protocol
+      security: []
+      parameters:
+        - $ref: '#/components/parameters/FlowId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LoginCredentialsRequest'
+      responses:
+        '200':
+          description: >-
+            The credentials are valid. `status` is `COMPLETED` with
+            `redirect_uri`, or `AWAITING_SECOND_FACTOR` with
+            `available_second_factors` and `expires_at`.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LoginStepResponse'
+        '400':
+          description: The request is malformed.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '401':
+          description: The credentials are invalid. The flow stays open for another attempt.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '404':
+          $ref: '#/components/responses/FlowNotFound'
+        '409':
+          description: The flow is not waiting for credentials (`AWAITING_CREDENTIALS`).
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '410':
+          $ref: '#/components/responses/FlowGone'
+  /login/flows/{flowId}/second-factor:
+    post:
+      operationId: verifySecondFactor
+      summary: Verify a second factor
+      description: >-
+        Submits a second factor for a flow in `AWAITING_SECOND_FACTOR`. On
+        success the flow completes and the response carries the redirect to
+        the client with the authorization code. Until second factors are
+        implemented, Identity answers `501`.
+      tags:
+        - Login
+      x-penvire-audience: protocol
+      security: []
+      parameters:
+        - $ref: '#/components/parameters/FlowId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SecondFactorRequest'
+      responses:
+        '200':
+          description: The second factor is valid. `status` is `COMPLETED` with `redirect_uri`.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LoginStepResponse'
+        '400':
+          description: >-
+            The request is malformed, or the method is not available for this
+            account.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '401':
+          description: The second-factor proof is invalid.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '404':
+          $ref: '#/components/responses/FlowNotFound'
+        '409':
+          description: The flow is not waiting for a second factor (`AWAITING_SECOND_FACTOR`).
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '410':
+          $ref: '#/components/responses/FlowGone'
+        '501':
+          description: Second-factor verification is not implemented yet.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
 components:
+  parameters:
+    FlowId:
+      name: flowId
+      in: path
+      required: true
+      description: The login flow, as created by the authorization endpoint.
+      schema:
+        type: string
+  headers:
+    CacheControlNoStore:
+      description: Always `no-store`.
+      schema:
+        type: string
+        example: no-store
+    PragmaNoCache:
+      description: Always `no-cache`, for HTTP/1.0 caches.
+      schema:
+        type: string
+        example: no-cache
+  responses:
+    FlowNotFound:
+      description: The login flow is unknown.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/ProblemDetails'
+    FlowGone:
+      description: The login flow has expired or is already completed.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/ProblemDetails'
   schemas:
+    TokenRequest:
+      type: object
+      description: Token request for the `authorization_code` grant with PKCE.
+      required:
+        - grant_type
+        - code
+        - client_id
+        - redirect_uri
+        - code_verifier
+      properties:
+        grant_type:
+          type: string
+          description: Always `authorization_code`.
+          example: authorization_code
+        code:
+          type: string
+          description: The authorization code from the redirect.
+        client_id:
+          type: string
+          description: The client the code was issued to.
+        redirect_uri:
+          type: string
+          format: uri
+          description: The redirect URI of the authorization request, compared exactly.
+        code_verifier:
+          type: string
+          minLength: 43
+          maxLength: 128
+          description: The raw PKCE code verifier (RFC 7636 §4.1).
+    TokenResponse:
+      type: object
+      description: Successful token response (RFC 6749 §5.1, OpenID Connect Core §3.1.3.3).
+      required:
+        - access_token
+        - id_token
+        - token_type
+        - expires_in
+      properties:
+        access_token:
+          type: string
+          description: Access token for the requested audience.
+        id_token:
+          type: string
+          description: OpenID Connect ID token.
+        token_type:
+          type: string
+          description: The access token type, for example `Bearer`.
+          example: Bearer
+        expires_in:
+          type: integer
+          format: int64
+          description: Lifetime of the access token in seconds.
+        scope:
+          type: string
+          description: Space-delimited granted scopes, when they differ from the requested ones.
+    OAuthErrorResponse:
+      type: object
+      description: OAuth 2.0 error response (RFC 6749 §5.2).
+      required:
+        - error
+      properties:
+        error:
+          type: string
+          description: Error code, for example `invalid_request` or `invalid_grant`.
+        error_description:
+          type: string
+          description: Human-readable detail for the client developer.
+    ProblemDetails:
+      type: object
+      description: RFC 9457 problem details, as written by `libs/problem` in penvire-lab-backend.
+      required:
+        - type
+        - title
+        - status
+      properties:
+        type:
+          type: string
+          format: uri
+          description: URI that identifies the problem type.
+        title:
+          type: string
+          description: Short summary of the problem type.
+        status:
+          type: integer
+          description: The HTTP status code.
+        detail:
+          type: string
+          description: Explanation of this occurrence.
+        instance:
+          type: string
+          format: uri
+          description: URI that identifies this occurrence.
+        traceId:
+          type: string
+          description: Trace ID of the request, for correlating logs.
+    LoginFlowStatus:
+      type: string
+      description: The step a login flow is waiting for, or `COMPLETED`.
+      enum:
+        - AWAITING_CREDENTIALS
+        - AWAITING_SECOND_FACTOR
+        - COMPLETED
+    SecondFactorMethod:
+      type: string
+      description: A second-factor method.
+      enum:
+        - TOTP
+        - WEBAUTHN
+        - RECOVERY_CODE
+    LoginFlow:
+      type: object
+      description: A login flow started by the authorization endpoint.
+      required:
+        - flow_id
+        - client_id
+        - status
+        - expires_at
+      properties:
+        flow_id:
+          type: string
+        client_id:
+          type: string
+          description: The client that started the authorization request.
+        status:
+          $ref: '#/components/schemas/LoginFlowStatus'
+        expires_at:
+          type: string
+          format: date-time
+          description: When the flow expires.
+        available_second_factors:
+          type: array
+          description: The methods the user can choose from; present in `AWAITING_SECOND_FACTOR`.
+          items:
+            $ref: '#/components/schemas/SecondFactorMethod'
+    LoginCredentialsRequest:
+      type: object
+      required:
+        - login
+        - password
+      properties:
+        login:
+          type: string
+          description: Username or email address.
+        password:
+          type: string
+          format: password
+    SecondFactorRequest:
+      type: object
+      required:
+        - method
+      properties:
+        method:
+          $ref: '#/components/schemas/SecondFactorMethod'
+        code:
+          type: string
+          description: The one-time code for `TOTP`, or the recovery code for `RECOVERY_CODE`.
+        assertion:
+          type: object
+          additionalProperties: true
+          description: The WebAuthn assertion for `WEBAUTHN`.
+    LoginStepResponse:
+      type: object
+      description: The result of a login step.
+      required:
+        - flow_id
+        - status
+      properties:
+        flow_id:
+          type: string
+        status:
+          $ref: '#/components/schemas/LoginFlowStatus'
+        redirect_uri:
+          type: string
+          format: uri
+          description: >-
+            Present when `status` is `COMPLETED`: the client's redirect URI
+            with `code` and, if given, `state`. The login UI navigates to it.
+        available_second_factors:
+          type: array
+          description: Present when `status` is `AWAITING_SECOND_FACTOR`.
+          items:
+            $ref: '#/components/schemas/SecondFactorMethod'
+        expires_at:
+          type: string
+          format: date-time
+          description: Present when `status` is `AWAITING_SECOND_FACTOR`; when the flow expires.
     OpenIdConfiguration:
       type: object
       required:
