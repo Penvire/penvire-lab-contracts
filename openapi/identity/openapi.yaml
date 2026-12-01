@@ -3,10 +3,12 @@ info:
   title: Penvire Lab Identity
   version: 0.2.0
   description: >-
-    The lab's own OpenID provider. These endpoints let clients and services
-    discover Identity's configuration and the keys that verify its tokens,
-    and let users sign in to clients through the OpenID Connect
-    Authorization Code flow with PKCE, on Identity's own login pages.
+    The lab's own OpenID provider: a standard OpenID Connect provider for the
+    Authorization Code flow with PKCE (OpenID Connect Core 1.0, RFC 6749,
+    RFC 7636). Clients discover the endpoints from the discovery document and
+    should not hardcode their paths. How Identity signs users in (its login
+    and account pages, second factors, passkeys) is not part of this
+    contract.
   license:
     name: Apache-2.0
     identifier: Apache-2.0
@@ -18,18 +20,9 @@ tags:
     description: OpenID Connect discovery and token verification keys.
   - name: OAuth
     description: >-
-      OpenID Connect Authorization Code flow with PKCE (`S256`) for public
-      clients (`token_endpoint_auth_method=none`).
-  - name: Login
-    description: >-
-      Identity's server-rendered login pages, modelled on Keycloak's login
-      actions. The authorization endpoint starts an authentication session,
-      bound to the browser by the `AUTH_SESSION_ID` cookie, and renders the
-      first step. Each page posts its form to the login action URL that the
-      page itself carries; Identity answers with the next step's page, or
-      redirects to the client once the user is authenticated. Steps are
-      server-side executions (password, then a second factor if the account
-      has one), so new factors need no contract change.
+      Authorization and token endpoints. Clients are public and use PKCE
+      (`S256`); there are no client secrets
+      (`token_endpoint_auth_method=none`).
 paths:
   /.well-known/openid-configuration:
     get:
@@ -68,40 +61,43 @@ paths:
   /authorize:
     get:
       operationId: authorize
-      summary: Start an authorization request
+      summary: Authorization endpoint
       description: >-
-        OpenID Connect Authorization Code flow with PKCE (OpenID Connect Core
-        §3.1.2, RFC 7636). If the browser has a valid Identity session and
-        `prompt` does not ask for a login, Identity redirects to
-        `redirect_uri` with the code at once. Otherwise it starts an
-        authentication session and renders the login page.
+        Authorization Code flow with PKCE (OpenID Connect Core §3.1.2,
+        RFC 7636). Identity signs the user in on its own pages if needed and
+        then redirects to `redirect_uri` with the code. Parameters the
+        protocol requires are marked "Required" but declared optional here:
+        a missing or invalid parameter must lead to an OAuth error, not to a
+        framework validation error.
       tags:
         - OAuth
       x-penvire-audience: protocol
       security: []
       parameters:
+        - $ref: '#/components/parameters/Scope'
         - $ref: '#/components/parameters/ResponseType'
         - $ref: '#/components/parameters/ClientId'
         - $ref: '#/components/parameters/RedirectUri'
-        - $ref: '#/components/parameters/Scope'
-        - $ref: '#/components/parameters/Audience'
+        - $ref: '#/components/parameters/State'
+        - $ref: '#/components/parameters/ResponseMode'
+        - $ref: '#/components/parameters/Nonce'
+        - $ref: '#/components/parameters/Display'
+        - $ref: '#/components/parameters/Prompt'
+        - $ref: '#/components/parameters/MaxAge'
+        - $ref: '#/components/parameters/UiLocales'
+        - $ref: '#/components/parameters/IdTokenHint'
+        - $ref: '#/components/parameters/LoginHint'
+        - $ref: '#/components/parameters/AcrValues'
         - $ref: '#/components/parameters/CodeChallenge'
         - $ref: '#/components/parameters/CodeChallengeMethod'
-        - $ref: '#/components/parameters/State'
-        - $ref: '#/components/parameters/Nonce'
-        - $ref: '#/components/parameters/Prompt'
-        - $ref: '#/components/parameters/LoginHint'
-        - $ref: '#/components/parameters/MaxAge'
       responses:
-        '200':
-          $ref: '#/components/responses/LoginPage'
         '302':
           $ref: '#/components/responses/AuthorizationRedirect'
         '400':
           $ref: '#/components/responses/AuthorizationErrorPage'
     post:
       operationId: authorizeWithForm
-      summary: Start an authorization request from a form post
+      summary: Authorization endpoint (form post)
       description: >-
         The same as `GET /authorize`, with the parameters form-encoded in the
         body (OpenID Connect Core §3.1.2.1).
@@ -116,8 +112,6 @@ paths:
             schema:
               $ref: '#/components/schemas/AuthorizationRequest'
       responses:
-        '200':
-          $ref: '#/components/responses/LoginPage'
         '302':
           $ref: '#/components/responses/AuthorizationRedirect'
         '400':
@@ -125,12 +119,12 @@ paths:
   /token:
     post:
       operationId: exchangeToken
-      summary: Exchange an authorization code for tokens
+      summary: Token endpoint
       description: >-
-        Token endpoint for the `authorization_code` grant (RFC 6749 §4.1.3)
-        with the PKCE code verifier (RFC 7636 §4.5). Clients are public and do
-        not authenticate (`token_endpoint_auth_method=none`). The `openid`
-        scope yields an ID token next to the access token.
+        Exchanges an authorization code and its PKCE code verifier for tokens
+        (RFC 6749 §4.1.3, RFC 7636 §4.5, OpenID Connect Core §3.1.3). Fields
+        the grant requires are marked "Required" but declared optional here,
+        so a missing one yields `invalid_request` (RFC 6749 §5.2).
       tags:
         - OAuth
       x-penvire-audience: protocol
@@ -143,7 +137,7 @@ paths:
               $ref: '#/components/schemas/TokenRequest'
       responses:
         '200':
-          description: The issued tokens.
+          description: The issued tokens (RFC 6749 §5.1).
           headers:
             Cache-Control:
               $ref: '#/components/headers/CacheControlNoStore'
@@ -154,20 +148,9 @@ paths:
               schema:
                 $ref: '#/components/schemas/TokenResponse'
         '400':
-          description: >-
-            The request is invalid, or the code, redirect URI or code verifier
-            does not match (RFC 6749 §5.2).
-          headers:
-            Cache-Control:
-              $ref: '#/components/headers/CacheControlNoStore'
-            Pragma:
-              $ref: '#/components/headers/PragmaNoCache'
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/OAuthErrorResponse'
+          $ref: '#/components/responses/TokenError'
         '401':
-          description: The client is unknown (`invalid_client`, RFC 6749 §5.2).
+          description: Client authentication failed (`invalid_client`, RFC 6749 §5.2).
           headers:
             Cache-Control:
               $ref: '#/components/headers/CacheControlNoStore'
@@ -177,150 +160,66 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/OAuthErrorResponse'
-  /login-actions/authenticate:
-    get:
-      operationId: showLoginStep
-      summary: Show the current login step
-      description: >-
-        Renders the current step of the authentication session again, for a
-        reload or the browser's back button. If the session already finished,
-        Identity redirects to the client.
-      tags:
-        - Login
-      x-penvire-audience: protocol
-      security: []
-      parameters:
-        - $ref: '#/components/parameters/AuthSessionCookie'
-        - $ref: '#/components/parameters/LoginClientId'
-        - $ref: '#/components/parameters/TabId'
-        - name: execution
-          in: query
-          required: false
-          description: The step to show; defaults to the session's current step.
-          schema:
-            type: string
-      responses:
-        '200':
-          $ref: '#/components/responses/LoginPage'
-        '302':
-          $ref: '#/components/responses/AuthorizationRedirect'
-        '400':
-          $ref: '#/components/responses/LoginErrorPage'
-    post:
-      operationId: submitLoginStep
-      summary: Submit a login step
-      description: >-
-        Submits the form of one step. The page renders this URL, with every
-        query parameter, as its form action; clients never build it. Which
-        form fields apply depends on the step: `username` and `password` for
-        the password step, `otp` for a one-time or recovery code, `assertion`
-        for WebAuthn. If the input is wrong, Identity renders the same step
-        again with an error. If another step follows, it renders that step.
-        Once the user is authenticated, it redirects to the client.
-      tags:
-        - Login
-      x-penvire-audience: protocol
-      security: []
-      parameters:
-        - $ref: '#/components/parameters/AuthSessionCookie'
-        - $ref: '#/components/parameters/LoginClientId'
-        - $ref: '#/components/parameters/TabId'
-        - name: session_code
-          in: query
-          required: true
-          description: >-
-            One-time code of the rendered page. It changes with every page, so
-            a form can be submitted only once and a stale page is rejected.
-          schema:
-            type: string
-        - name: execution
-          in: query
-          required: true
-          description: The step the form belongs to, as rendered by the page.
-          schema:
-            type: string
-      requestBody:
-        required: true
-        content:
-          application/x-www-form-urlencoded:
-            schema:
-              $ref: '#/components/schemas/LoginStepForm'
-      responses:
-        '200':
-          $ref: '#/components/responses/LoginPage'
-        '302':
-          $ref: '#/components/responses/AuthorizationRedirect'
-        '400':
-          $ref: '#/components/responses/LoginErrorPage'
 components:
   parameters:
+    Scope:
+      name: scope
+      in: query
+      required: false
+      description: Required. Space-delimited scopes; must include `openid`.
+      schema:
+        type: string
+      example: openid profile
     ResponseType:
       name: response_type
       in: query
-      required: true
-      description: Always `code`.
+      required: false
+      description: Required. Always `code`.
       schema:
         type: string
       example: code
     ClientId:
       name: client_id
       in: query
-      required: true
-      description: The registered public client.
+      required: false
+      description: Required. The registered client.
       schema:
         type: string
     RedirectUri:
       name: redirect_uri
       in: query
-      required: true
-      description: One of the client's registered redirect URIs, compared exactly.
-      schema:
-        type: string
-        format: uri
-    Scope:
-      name: scope
-      in: query
-      required: true
-      description: Space-delimited scopes; must include `openid`.
-      schema:
-        type: string
-      example: openid
-    Audience:
-      name: audience
-      in: query
-      required: true
-      description: The API the access token is issued for (its `aud` claim).
-      schema:
-        type: string
-    CodeChallenge:
-      name: code_challenge
-      in: query
-      required: true
+      required: false
       description: >-
-        PKCE challenge: base64url-encoded SHA-256 of the code verifier,
-        without padding.
+        Required. One of the client's registered redirect URIs, compared as an
+        exact string.
       schema:
         type: string
-    CodeChallengeMethod:
-      name: code_challenge_method
-      in: query
-      required: true
-      description: Always `S256`; `plain` is rejected.
-      schema:
-        type: string
-      example: S256
     State:
       name: state
       in: query
       required: false
-      description: Opaque client value, returned unchanged on the redirect.
+      description: Recommended. Opaque client value, returned unchanged on the redirect.
+      schema:
+        type: string
+    ResponseMode:
+      name: response_mode
+      in: query
+      required: false
+      description: How the response is returned; `query` is the default for `code`.
       schema:
         type: string
     Nonce:
       name: nonce
       in: query
       required: false
-      description: Replay protection value, copied into the ID token's `nonce` claim.
+      description: Value copied into the ID token's `nonce` claim, against replay.
+      schema:
+        type: string
+    Display:
+      name: display
+      in: query
+      required: false
+      description: How to show the login UI (`page`, `popup`, `touch`, `wap`); a hint.
       schema:
         type: string
     Prompt:
@@ -328,9 +227,34 @@ components:
       in: query
       required: false
       description: >-
-        Space-delimited: `none` redirects with `login_required` instead of
-        showing a page when the browser has no session; `login` asks for a
-        login even when it has one.
+        Space-delimited `none`, `login`, `consent`, `select_account`. With
+        `none`, Identity shows no page and redirects with an error such as
+        `login_required` if it would need one.
+      schema:
+        type: string
+    MaxAge:
+      name: max_age
+      in: query
+      required: false
+      description: >-
+        Maximum seconds since the user last authenticated, as a non-negative
+        integer; older sessions must log in again. Declared as a string so an
+        invalid value leads to an OAuth error.
+      schema:
+        type: string
+      example: '3600'
+    UiLocales:
+      name: ui_locales
+      in: query
+      required: false
+      description: Space-delimited preferred UI languages (BCP 47), for example `de-CH en`.
+      schema:
+        type: string
+    IdTokenHint:
+      name: id_token_hint
+      in: query
+      required: false
+      description: A previously issued ID token, as a hint about the current user.
       schema:
         type: string
     LoginHint:
@@ -340,40 +264,30 @@ components:
       description: Username or email address to prefill on the login page.
       schema:
         type: string
-    MaxAge:
-      name: max_age
+    AcrValues:
+      name: acr_values
+      in: query
+      required: false
+      description: Space-delimited requested Authentication Context Class References.
+      schema:
+        type: string
+    CodeChallenge:
+      name: code_challenge
       in: query
       required: false
       description: >-
-        Maximum seconds since the user last authenticated; older sessions must
-        log in again.
-      schema:
-        type: integer
-        format: int64
-        minimum: 0
-    AuthSessionCookie:
-      name: AUTH_SESSION_ID
-      in: cookie
-      required: true
-      description: The browser's authentication session, set by the authorization endpoint.
+        Required (Identity enforces PKCE for every client, RFC 9700 §2.1.1).
+        Base64url-encoded SHA-256 of the code verifier, without padding.
       schema:
         type: string
-    LoginClientId:
-      name: client_id
+    CodeChallengeMethod:
+      name: code_challenge_method
       in: query
-      required: true
-      description: The client of the authorization request.
+      required: false
+      description: Required. Always `S256`; `plain` is rejected.
       schema:
         type: string
-    TabId:
-      name: tab_id
-      in: query
-      required: true
-      description: >-
-        The authorization request within the browser's authentication
-        session, so logins in several tabs do not interfere.
-      schema:
-        type: string
+      example: S256
   headers:
     CacheControlNoStore:
       description: Always `no-store`.
@@ -385,48 +299,20 @@ components:
       schema:
         type: string
         example: no-cache
-    SetAuthSessionCookie:
-      description: >-
-        `AUTH_SESSION_ID`, binding the authentication session to the browser
-        (`HttpOnly`, `Secure`, `SameSite=Lax`, path `/login-actions`).
-      schema:
-        type: string
-    SetIdentitySessionCookie:
-      description: >-
-        On a successful login: `IDENTITY_SESSION`, the browser's Identity
-        session, which lets later authorization requests skip the login page
-        (`HttpOnly`, `Secure`, `SameSite=Lax`).
-      schema:
-        type: string
   responses:
-    LoginPage:
-      description: >-
-        The login page for the current step, with the step's form and its
-        login action URL, and an error message when the last input was wrong.
-      headers:
-        Cache-Control:
-          $ref: '#/components/headers/CacheControlNoStore'
-        Set-Cookie:
-          $ref: '#/components/headers/SetAuthSessionCookie'
-      content:
-        text/html:
-          schema:
-            $ref: '#/components/schemas/HtmlPage'
     AuthorizationRedirect:
       description: >-
-        Redirect to the client's verified redirect URI (RFC 6749 §4.1.2,
-        RFC 9207). On success it carries `code`, `iss` and, if given, `state`.
-        On an error it carries `error`, `error_description`, `iss` and, if
-        given, `state`; for example `login_required` for `prompt=none` without
-        a session, or `invalid_request` for a bad PKCE challenge.
+        A redirect. Either to Identity's login page, when the user has to sign
+        in, or to the client's verified redirect URI with the authorization
+        response (RFC 6749 §4.1.2, RFC 9207): on success `code`, `iss` and, if
+        given, `state`; on an error `error`, optionally `error_description`,
+        `iss` and, if given, `state`.
       headers:
         Location:
-          description: The client's redirect URI with the response parameters.
+          description: Identity's login page, or the client's redirect URI with the response parameters.
           schema:
             type: string
-            format: uri
-        Set-Cookie:
-          $ref: '#/components/headers/SetIdentitySessionCookie'
+            format: uri-reference
     AuthorizationErrorPage:
       description: >-
         `client_id` or `redirect_uri` is missing, unknown or not registered.
@@ -438,149 +324,104 @@ components:
       content:
         text/html:
           schema:
-            $ref: '#/components/schemas/HtmlPage'
-    LoginErrorPage:
+            type: string
+    TokenError:
       description: >-
-        The authentication session is unknown or expired, or `session_code`
-        is invalid or already used. The page tells the user to start again
-        from the application.
+        The request failed (RFC 6749 §5.2), for example `invalid_request`,
+        `invalid_grant` (unknown, expired or used code, or a code verifier or
+        redirect URI that does not match) or `unsupported_grant_type`.
       headers:
         Cache-Control:
           $ref: '#/components/headers/CacheControlNoStore'
+        Pragma:
+          $ref: '#/components/headers/PragmaNoCache'
       content:
-        text/html:
+        application/json:
           schema:
-            $ref: '#/components/schemas/HtmlPage'
+            $ref: '#/components/schemas/OAuthErrorResponse'
   schemas:
-    HtmlPage:
-      type: string
-      description: An HTML document.
     AuthorizationRequest:
       type: object
-      description: The authorization request parameters, form-encoded.
-      required:
-        - response_type
-        - client_id
-        - redirect_uri
-        - scope
-        - audience
-        - code_challenge
-        - code_challenge_method
+      description: >-
+        The authorization request parameters, form-encoded. See the query
+        parameters of `GET /authorize` for their meaning and which are
+        required.
       properties:
+        scope:
+          type: string
         response_type:
           type: string
-          description: Always `code`.
         client_id:
           type: string
         redirect_uri:
           type: string
-          format: uri
-        scope:
+        state:
           type: string
-        audience:
+        response_mode:
+          type: string
+        nonce:
+          type: string
+        display:
+          type: string
+        prompt:
+          type: string
+        max_age:
+          type: string
+        ui_locales:
+          type: string
+        id_token_hint:
+          type: string
+        login_hint:
+          type: string
+        acr_values:
           type: string
         code_challenge:
           type: string
         code_challenge_method:
           type: string
-          description: Always `S256`.
-        state:
-          type: string
-        nonce:
-          type: string
-        prompt:
-          type: string
-        login_hint:
-          type: string
-        max_age:
-          type: integer
-          format: int64
-          minimum: 0
-    LoginStepForm:
-      type: object
-      description: >-
-        The fields of a login page's form. Each step reads only its own
-        fields.
-      properties:
-        username:
-          type: string
-          description: Password step. Username or email address.
-        password:
-          type: string
-          format: password
-          description: Password step.
-        otp:
-          type: string
-          description: One-time code step (TOTP) or recovery code step.
-        credential_id:
-          type: string
-          description: The user's chosen authenticator, when the account has several.
-        assertion:
-          type: string
-          description: >-
-            WebAuthn step. The assertion from `navigator.credentials.get()`
-            as JSON (`PublicKeyCredential.toJSON()`), set by the page's
-            JavaScript.
-        cancel:
-          type: string
-          description: >-
-            Present when the user cancels; Identity redirects to the client
-            with `access_denied`.
     TokenRequest:
       type: object
       description: Token request for the `authorization_code` grant with PKCE.
-      required:
-        - grant_type
-        - code
-        - client_id
-        - redirect_uri
-        - code_verifier
       properties:
         grant_type:
           type: string
-          description: Always `authorization_code`.
+          description: Required. `authorization_code`.
           example: authorization_code
         code:
           type: string
-          description: The authorization code from the redirect.
-        client_id:
-          type: string
-          description: The client the code was issued to.
+          description: Required. The authorization code from the redirect.
         redirect_uri:
           type: string
-          format: uri
-          description: The redirect URI of the authorization request, compared exactly.
+          description: Required. The `redirect_uri` of the authorization request.
+        client_id:
+          type: string
+          description: Required. The client the code was issued to.
         code_verifier:
           type: string
-          minLength: 43
-          maxLength: 128
-          description: The raw PKCE code verifier (RFC 7636 §4.1).
+          description: Required. The PKCE code verifier, 43 to 128 characters (RFC 7636 §4.1).
     TokenResponse:
       type: object
       description: Successful token response (RFC 6749 §5.1, OpenID Connect Core §3.1.3.3).
       required:
         - access_token
-        - id_token
         - token_type
-        - expires_in
       properties:
         access_token:
           type: string
-          description: Access token for the requested audience.
-        id_token:
-          type: string
-          description: OpenID Connect ID token.
         token_type:
           type: string
-          description: The access token type, for example `Bearer`.
+          description: '`Bearer`.'
           example: Bearer
         expires_in:
           type: integer
           format: int64
           description: Lifetime of the access token in seconds.
+        id_token:
+          type: string
+          description: The ID token; always present when the request had the `openid` scope.
         scope:
           type: string
-          description: Space-delimited granted scopes, when they differ from the requested ones.
+          description: The granted scopes, when they differ from the requested ones.
     OAuthErrorResponse:
       type: object
       description: OAuth 2.0 error response (RFC 6749 §5.2).
@@ -593,6 +434,10 @@ components:
         error_description:
           type: string
           description: Human-readable detail for the client developer.
+        error_uri:
+          type: string
+          format: uri
+          description: A page with more information about the error.
     OpenIdConfiguration:
       type: object
       required:
