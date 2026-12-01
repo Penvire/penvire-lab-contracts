@@ -22,10 +22,13 @@ tags:
       for public clients (`token_endpoint_auth_method=none`).
   - name: Login
     description: >-
-      Server-side, multi-step login flow behind the authorization endpoint.
-      The flow pins the authorization request (client, redirect URI, PKCE
-      challenge, scopes, audience, state and nonce) while the user passes
-      each step: credentials, then a second factor if the account needs one.
+      Identity's own HTML login pages behind the authorization endpoint
+      (OpenID Connect Authorization Code flow). Each page posts an HTML form
+      and Identity answers with a redirect to the next step or back to the
+      client. A server-side login flow pins the authorization request
+      (client, redirect URI, PKCE challenge, scopes, audience, state and
+      nonce) while the user passes each step: credentials, then a second
+      factor if the account needs one.
 paths:
   /.well-known/openid-configuration:
     get:
@@ -68,8 +71,8 @@ paths:
       description: >-
         OpenID Connect Authorization Code flow with PKCE (RFC 6749 §4.1,
         RFC 7636). A valid request creates a short-lived login flow and
-        redirects the browser to Identity's login UI. Once the user signs in,
-        the flow redirects to `redirect_uri` with the authorization code.
+        redirects the browser to Identity's login page. Once the user signs
+        in, Identity redirects to `redirect_uri` with the authorization code.
       tags:
         - OAuth
       x-penvire-audience: protocol
@@ -139,10 +142,10 @@ paths:
         '302':
           description: >-
             The request is valid. Identity created a login flow and redirects
-            to its login UI, for example `/login?flow=<flowId>`.
+            to its login page, `/login?flow=<flowId>`.
           headers:
             Location:
-              description: The login UI for the new flow.
+              description: The login page for the new flow.
               schema:
                 type: string
                 format: uri-reference
@@ -215,155 +218,161 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/OAuthErrorResponse'
-  /login/flows/{flowId}:
+  /login:
     get:
-      operationId: getLoginFlow
-      summary: Get a login flow
+      operationId: showLoginPage
+      summary: Show the login page
       description: >-
-        The current state of an active login flow, so the login UI knows which
-        step to show.
+        HTML login page for a login flow, the target of the authorization
+        endpoint's redirect. The page posts its form to `POST /login`.
       tags:
         - Login
       x-penvire-audience: protocol
       security: []
       parameters:
-        - $ref: '#/components/parameters/FlowId'
+        - $ref: '#/components/parameters/FlowQuery'
       responses:
         '200':
-          description: The login flow.
-          headers:
-            Cache-Control:
-              $ref: '#/components/headers/CacheControlNoStore'
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/LoginFlow'
+          $ref: '#/components/responses/LoginPage'
         '404':
           $ref: '#/components/responses/FlowNotFound'
         '410':
           $ref: '#/components/responses/FlowGone'
-  /login/flows/{flowId}/credentials:
     post:
-      operationId: submitLoginCredentials
-      summary: Submit login credentials
+      operationId: submitLogin
+      summary: Submit the login form
       description: >-
-        Submits the user's username or email and password. If the account
-        needs no second factor, the flow completes and the response carries
-        the redirect to the client with the authorization code. Otherwise the
-        flow waits for a second factor.
+        Checks the username or email and password. If the account needs no
+        second factor, the flow completes and Identity redirects to the
+        client's redirect URI with `code` and, if given, `state`. Otherwise it
+        redirects to the second-factor page of the same flow.
       tags:
         - Login
       x-penvire-audience: protocol
       security: []
-      parameters:
-        - $ref: '#/components/parameters/FlowId'
       requestBody:
         required: true
         content:
-          application/json:
+          application/x-www-form-urlencoded:
             schema:
-              $ref: '#/components/schemas/LoginCredentialsRequest'
+              $ref: '#/components/schemas/LoginForm'
       responses:
-        '200':
+        '303':
           description: >-
-            The credentials are valid. `status` is `COMPLETED` with
-            `redirect_uri`, or `AWAITING_SECOND_FACTOR` with
-            `available_second_factors` and `expires_at`.
+            The credentials are valid. `Location` is the client's redirect URI
+            with the authorization code, or `/login/second-factor?flow=<flowId>`.
           headers:
-            Cache-Control:
-              $ref: '#/components/headers/CacheControlNoStore'
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/LoginStepResponse'
+            Location:
+              $ref: '#/components/headers/LoginLocation'
         '400':
-          description: The request is malformed.
+          description: The form is malformed. The page shows the form again with an error.
           content:
-            application/problem+json:
+            text/html:
               schema:
-                $ref: '#/components/schemas/ProblemDetails'
+                $ref: '#/components/schemas/HtmlPage'
         '401':
-          description: The credentials are invalid. The flow stays open for another attempt.
+          description: >-
+            The credentials are invalid. The page shows the form again with an
+            error; the flow stays open for another attempt.
           content:
-            application/problem+json:
+            text/html:
               schema:
-                $ref: '#/components/schemas/ProblemDetails'
+                $ref: '#/components/schemas/HtmlPage'
         '404':
           $ref: '#/components/responses/FlowNotFound'
         '409':
           description: The flow is not waiting for credentials (`AWAITING_CREDENTIALS`).
           content:
-            application/problem+json:
+            text/html:
               schema:
-                $ref: '#/components/schemas/ProblemDetails'
+                $ref: '#/components/schemas/HtmlPage'
         '410':
           $ref: '#/components/responses/FlowGone'
-  /login/flows/{flowId}/second-factor:
-    post:
-      operationId: verifySecondFactor
-      summary: Verify a second factor
+  /login/second-factor:
+    get:
+      operationId: showSecondFactorPage
+      summary: Show the second-factor page
       description: >-
-        Submits a second factor for a flow in `AWAITING_SECOND_FACTOR`. On
-        success the flow completes and the response carries the redirect to
-        the client with the authorization code. Until second factors are
-        implemented, Identity answers `501`.
+        HTML page that asks for a second factor in a flow waiting for one. The
+        page offers the account's methods and posts its form to
+        `POST /login/second-factor`.
       tags:
         - Login
       x-penvire-audience: protocol
       security: []
       parameters:
-        - $ref: '#/components/parameters/FlowId'
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/SecondFactorRequest'
+        - $ref: '#/components/parameters/FlowQuery'
       responses:
         '200':
-          description: The second factor is valid. `status` is `COMPLETED` with `redirect_uri`.
-          headers:
-            Cache-Control:
-              $ref: '#/components/headers/CacheControlNoStore'
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/LoginStepResponse'
-        '400':
-          description: >-
-            The request is malformed, or the method is not available for this
-            account.
-          content:
-            application/problem+json:
-              schema:
-                $ref: '#/components/schemas/ProblemDetails'
-        '401':
-          description: The second-factor proof is invalid.
-          content:
-            application/problem+json:
-              schema:
-                $ref: '#/components/schemas/ProblemDetails'
+          $ref: '#/components/responses/LoginPage'
         '404':
           $ref: '#/components/responses/FlowNotFound'
         '409':
           description: The flow is not waiting for a second factor (`AWAITING_SECOND_FACTOR`).
           content:
-            application/problem+json:
+            text/html:
               schema:
-                $ref: '#/components/schemas/ProblemDetails'
+                $ref: '#/components/schemas/HtmlPage'
+        '410':
+          $ref: '#/components/responses/FlowGone'
+    post:
+      operationId: submitSecondFactor
+      summary: Submit the second-factor form
+      description: >-
+        Checks the second factor. On success the flow completes and Identity
+        redirects to the client's redirect URI with `code` and, if given,
+        `state`. Until second factors are implemented, Identity answers `501`.
+      tags:
+        - Login
+      x-penvire-audience: protocol
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/SecondFactorForm'
+      responses:
+        '303':
+          description: The second factor is valid. `Location` is the client's redirect URI with the authorization code.
+          headers:
+            Location:
+              $ref: '#/components/headers/LoginLocation'
+        '400':
+          description: >-
+            The form is malformed, or the method is not available for this
+            account. The page shows the form again with an error.
+          content:
+            text/html:
+              schema:
+                $ref: '#/components/schemas/HtmlPage'
+        '401':
+          description: The second factor is invalid. The page shows the form again with an error.
+          content:
+            text/html:
+              schema:
+                $ref: '#/components/schemas/HtmlPage'
+        '404':
+          $ref: '#/components/responses/FlowNotFound'
+        '409':
+          description: The flow is not waiting for a second factor (`AWAITING_SECOND_FACTOR`).
+          content:
+            text/html:
+              schema:
+                $ref: '#/components/schemas/HtmlPage'
         '410':
           $ref: '#/components/responses/FlowGone'
         '501':
           description: Second-factor verification is not implemented yet.
           content:
-            application/problem+json:
+            text/html:
               schema:
-                $ref: '#/components/schemas/ProblemDetails'
+                $ref: '#/components/schemas/HtmlPage'
 components:
   parameters:
-    FlowId:
-      name: flowId
-      in: path
+    FlowQuery:
+      name: flow
+      in: query
       required: true
       description: The login flow, as created by the authorization endpoint.
       schema:
@@ -379,19 +388,35 @@ components:
       schema:
         type: string
         example: no-cache
+    LoginLocation:
+      description: The next page of the flow, or the client's redirect URI.
+      schema:
+        type: string
+        format: uri-reference
   responses:
+    LoginPage:
+      description: The page for the flow's current step.
+      headers:
+        Cache-Control:
+          $ref: '#/components/headers/CacheControlNoStore'
+      content:
+        text/html:
+          schema:
+            $ref: '#/components/schemas/HtmlPage'
     FlowNotFound:
-      description: The login flow is unknown.
+      description: The login flow is unknown. The page explains it and links nowhere.
       content:
-        application/problem+json:
+        text/html:
           schema:
-            $ref: '#/components/schemas/ProblemDetails'
+            $ref: '#/components/schemas/HtmlPage'
     FlowGone:
-      description: The login flow has expired or is already completed.
+      description: >-
+        The login flow has expired or is already completed. The page tells the
+        user to start again from the application.
       content:
-        application/problem+json:
+        text/html:
           schema:
-            $ref: '#/components/schemas/ProblemDetails'
+            $ref: '#/components/schemas/HtmlPage'
   schemas:
     TokenRequest:
       type: object
@@ -460,41 +485,9 @@ components:
         error_description:
           type: string
           description: Human-readable detail for the client developer.
-    ProblemDetails:
-      type: object
-      description: RFC 9457 problem details, as written by `libs/problem` in penvire-lab-backend.
-      required:
-        - type
-        - title
-        - status
-      properties:
-        type:
-          type: string
-          format: uri
-          description: URI that identifies the problem type.
-        title:
-          type: string
-          description: Short summary of the problem type.
-        status:
-          type: integer
-          description: The HTTP status code.
-        detail:
-          type: string
-          description: Explanation of this occurrence.
-        instance:
-          type: string
-          format: uri
-          description: URI that identifies this occurrence.
-        traceId:
-          type: string
-          description: Trace ID of the request, for correlating logs.
-    LoginFlowStatus:
+    HtmlPage:
       type: string
-      description: The step a login flow is waiting for, or `COMPLETED`.
-      enum:
-        - AWAITING_CREDENTIALS
-        - AWAITING_SECOND_FACTOR
-        - COMPLETED
+      description: An HTML document.
     SecondFactorMethod:
       type: string
       description: A second-factor method.
@@ -502,83 +495,43 @@ components:
         - TOTP
         - WEBAUTHN
         - RECOVERY_CODE
-    LoginFlow:
+    LoginForm:
       type: object
-      description: A login flow started by the authorization endpoint.
+      description: The login page's form.
       required:
-        - flow_id
-        - client_id
-        - status
-        - expires_at
-      properties:
-        flow_id:
-          type: string
-        client_id:
-          type: string
-          description: The client that started the authorization request.
-        status:
-          $ref: '#/components/schemas/LoginFlowStatus'
-        expires_at:
-          type: string
-          format: date-time
-          description: When the flow expires.
-        available_second_factors:
-          type: array
-          description: The methods the user can choose from; present in `AWAITING_SECOND_FACTOR`.
-          items:
-            $ref: '#/components/schemas/SecondFactorMethod'
-    LoginCredentialsRequest:
-      type: object
-      required:
+        - flow
         - login
         - password
       properties:
+        flow:
+          type: string
+          description: The login flow, a hidden field of the page.
         login:
           type: string
           description: Username or email address.
         password:
           type: string
           format: password
-    SecondFactorRequest:
+    SecondFactorForm:
       type: object
+      description: The second-factor page's form.
       required:
+        - flow
         - method
       properties:
+        flow:
+          type: string
+          description: The login flow, a hidden field of the page.
         method:
           $ref: '#/components/schemas/SecondFactorMethod'
         code:
           type: string
           description: The one-time code for `TOTP`, or the recovery code for `RECOVERY_CODE`.
         assertion:
-          type: object
-          additionalProperties: true
-          description: The WebAuthn assertion for `WEBAUTHN`.
-    LoginStepResponse:
-      type: object
-      description: The result of a login step.
-      required:
-        - flow_id
-        - status
-      properties:
-        flow_id:
           type: string
-        status:
-          $ref: '#/components/schemas/LoginFlowStatus'
-        redirect_uri:
-          type: string
-          format: uri
           description: >-
-            Present when `status` is `COMPLETED`: the client's redirect URI
-            with `code` and, if given, `state`. The login UI navigates to it.
-        available_second_factors:
-          type: array
-          description: Present when `status` is `AWAITING_SECOND_FACTOR`.
-          items:
-            $ref: '#/components/schemas/SecondFactorMethod'
-        expires_at:
-          type: string
-          format: date-time
-          description: Present when `status` is `AWAITING_SECOND_FACTOR`; when the flow expires.
+            The WebAuthn assertion for `WEBAUTHN`, as JSON; the page's
+            JavaScript fills it in from `navigator.credentials.get()`.
     OpenIdConfiguration:
       type: object
       required:
