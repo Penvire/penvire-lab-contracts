@@ -20,8 +20,8 @@ tags:
     description: OpenID Connect discovery and token verification keys.
   - name: OAuth
     description: >-
-      Authorization and token endpoints. Clients are public and use PKCE
-      (`S256`); there are no client secrets
+      Authorization and token endpoints. Clients are currently public and use
+      PKCE (`S256`), with no client secrets
       (`token_endpoint_auth_method=none`).
 paths:
   /.well-known/openid-configuration:
@@ -100,7 +100,8 @@ paths:
       summary: Authorization endpoint (form post)
       description: >-
         The same as `GET /authorize`, with the parameters form-encoded in the
-        body (OpenID Connect Core §3.1.2.1).
+        body (OpenID Connect Core §3.1.2.1). Answers with `303 See Other`
+        (RFC 9700 §4.12) so browsers follow the redirect with `GET`.
       tags:
         - OAuth
       x-penvire-audience: protocol
@@ -112,7 +113,7 @@ paths:
             schema:
               $ref: '#/components/schemas/AuthorizationRequest'
       responses:
-        '302':
+        '303':
           $ref: '#/components/responses/AuthorizationRedirect'
         '400':
           $ref: '#/components/responses/AuthorizationErrorPage'
@@ -150,8 +151,15 @@ paths:
         '400':
           $ref: '#/components/responses/TokenError'
         '401':
-          description: Client authentication failed (`invalid_client`, RFC 6749 §5.2).
+          description: >-
+            Client authentication via the `Authorization` header failed
+            (`invalid_client`, RFC 6749 §5.2).
           headers:
+            WWW-Authenticate:
+              description: Authentication challenge matching the scheme the client used (RFC 6749 §5.2).
+              required: true
+              schema:
+                type: string
             Cache-Control:
               $ref: '#/components/headers/CacheControlNoStore'
             Pragma:
@@ -305,8 +313,8 @@ components:
         A redirect. Either to Identity's login page, when the user has to sign
         in, or to the client's verified redirect URI with the authorization
         response (RFC 6749 §4.1.2, RFC 9207): on success `code`, `iss` and, if
-        given, `state`; on an error `error`, optionally `error_description`,
-        `iss` and, if given, `state`.
+        given, `state`; on an error `error`, `iss`, optionally
+        `error_description` and, if given, `state`.
       headers:
         Location:
           description: Identity's login page, or the client's redirect URI with the response parameters.
@@ -328,6 +336,7 @@ components:
     TokenError:
       description: >-
         The request failed (RFC 6749 §5.2), for example `invalid_request`,
+        `invalid_client` (when no HTTP authentication was attempted),
         `invalid_grant` (unknown, expired or used code, or a code verifier or
         redirect URI that does not match) or `unsupported_grant_type`.
       headers:
@@ -410,7 +419,7 @@ components:
           type: string
         token_type:
           type: string
-          description: '`Bearer`.'
+          description: Currently `Bearer` (DPoP is planned).
           example: Bearer
         expires_in:
           type: integer
@@ -492,6 +501,11 @@ components:
           type: array
           items:
             type: string
+        authorization_response_iss_parameter_supported:
+          type: boolean
+          description: >-
+            Whether authorization responses include the `iss` parameter
+            (RFC 9207 §3). Always `true` for Identity.
         dpop_signing_alg_values_supported:
           type: array
           items:
