@@ -107,7 +107,7 @@ paths:
       x-penvire-audience: protocol
       security: []
       requestBody:
-        required: true
+        required: false
         content:
           application/x-www-form-urlencoded:
             schema:
@@ -131,7 +131,7 @@ paths:
       x-penvire-audience: protocol
       security: []
       requestBody:
-        required: true
+        required: false
         content:
           application/x-www-form-urlencoded:
             schema:
@@ -318,6 +318,7 @@ components:
       headers:
         Location:
           description: Identity's login page, or the client's redirect URI with the response parameters.
+          required: true
           schema:
             type: string
             format: uri-reference
