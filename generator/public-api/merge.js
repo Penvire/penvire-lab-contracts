@@ -1,9 +1,8 @@
-// Merges the `api` and `protocol` operations of every service into the public API document (ADR 0001).
+// Merges the `api` operations of every service into the public API document (ADRs 0001 and 0011).
 // Inputs are bundled service documents: external refs inlined, internal refs kept.
-// The generated client covers only `api` operations; see clientDocument().
+// `protocol` operations live on Identity's own host and stay out of the merged gateway document.
 
 const METHODS = ['get', 'put', 'post', 'delete', 'options', 'head', 'patch', 'trace'];
-const PUBLIC_AUDIENCES = new Set(['api', 'protocol']);
 
 const pascal = (name) => name.split('-').map((part) => part[0].toUpperCase() + part.slice(1)).join('');
 
@@ -32,7 +31,7 @@ function securitySchemes(openIdConnectUrl) {
     openIdConnect: {
       type: 'openIdConnect',
       openIdConnectUrl,
-      description: 'OAuth access token from Identity, bound to the client key with DPoP (RFC 9449).',
+      description: 'OAuth access token from Identity (Bearer today; DPoP per RFC 9449 is planned).',
     },
     apiToken: {
       type: 'http',
@@ -42,17 +41,17 @@ function securitySchemes(openIdConnectUrl) {
   };
 }
 
-/** `api` operations take the public security schemes; `protocol` operations stay anonymous. */
+/** `api` operations take the public security schemes and inherit the gateway server. */
 function publicOperation(operation) {
   const { servers: _servers, security: _security, ...rest } = operation;
-  if (operation['x-penvire-audience'] === 'protocol') return { ...rest, security: [] };
   const scopes = operation['x-penvire-scopes'] ?? [];
   return { ...rest, security: [{ openIdConnect: scopes }, { apiToken: scopes }] };
 }
 
 function addOperations(merged, service, document, owners, operationIds) {
+  let added = false;
   for (const [route, item] of Object.entries(document.paths ?? {})) {
-    const methods = METHODS.filter((method) => PUBLIC_AUDIENCES.has(item?.[method]?.['x-penvire-audience']));
+    const methods = METHODS.filter((method) => item?.[method]?.['x-penvire-audience'] === 'api');
     if (methods.length === 0) continue;
     if (owners.has(route) && owners.get(route) !== service) {
       throw new Error(`${route} is declared by both ${owners.get(route)} and ${service}`);
@@ -66,8 +65,10 @@ function addOperations(merged, service, document, owners, operationIds) {
       }
       operationIds.set(operationId, service);
       merged.paths[route][method] = publicOperation(item[method]);
+      added = true;
     }
   }
+  return added;
 }
 
 function addComponents(merged, prefix, components) {
@@ -95,23 +96,9 @@ export function mergePublicApi(services, { title, description, serverUrl, openId
   for (const { name, document } of [...services].sort((a, b) => a.name.localeCompare(b.name))) {
     const prefix = pascal(name);
     const renamed = prefixRefs(document, prefix);
-    addOperations(merged, name, renamed, owners, operationIds);
-    addComponents(merged, prefix, renamed.components);
+    if (addOperations(merged, name, renamed, owners, operationIds)) {
+      addComponents(merged, prefix, renamed.components);
+    }
   }
   return merged;
-}
-
-/**
- * The input for @penvire-lab/api-client: the public API without `protocol` operations.
- * Components stay, so clients get the protocol schemas as types but no methods; protocol
- * endpoints belong to the clients' OIDC library.
- */
-export function clientDocument(publicApi) {
-  const paths = {};
-  for (const [route, item] of Object.entries(publicApi.paths ?? {})) {
-    const kept = Object.fromEntries(Object.entries(item).filter(([key, value]) =>
-      !METHODS.includes(key) || value?.['x-penvire-audience'] === 'api'));
-    if (METHODS.some((method) => method in kept)) paths[route] = kept;
-  }
-  return { ...publicApi, paths };
 }

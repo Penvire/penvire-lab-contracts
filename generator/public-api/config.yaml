@@ -1,10 +1,11 @@
-# Settings for the merged public API (ADRs 0001 and 0002 in penvire-lab-backend).
+# Settings for the merged public API (ADRs 0001, 0002 and 0011 in penvire-lab-backend).
 title: Penvire Lab public API
 description: >-
-  Every `api` and `protocol` operation of every released Penvire Lab service,
-  reached through the public API gateway. Protocol endpoints (OpenID discovery,
-  JWKS) are anonymous; for the rest, authenticate with an OAuth access token
-  (bound to a client key with DPoP) or an API token.
-serverUrl: https://api.lab.penvire.com
-# Identity's discovery document, served through the gateway as a protocol path.
-openIdConnectUrl: https://api.lab.penvire.com/.well-known/openid-configuration
+  Every `api` operation of every released Penvire Lab service. Reached through
+  the public API gateway; authenticate with an OAuth access token from Identity
+  (Bearer today; DPoP is planned) or an API token. Identity's OpenID endpoints
+  live on its own host (ADR 0011); clients find them through its discovery
+  document.
+serverUrl: https://api.penvire.dev
+# Identity's discovery document, on Identity's own host (ADR 0011).
+openIdConnectUrl: https://auth.penvire.dev/.well-known/openid-configuration
