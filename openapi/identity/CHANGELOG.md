@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.2.1](https://github.com/Penvire/penvire-lab-contracts/compare/openapi-identity-v0.2.0...openapi-identity-v0.2.1) (2026-12-03)
+
+
+### Features
+
+* **identity:** add the authorization and token endpoints ([#44](https://github.com/Penvire/penvire-lab-contracts/issues/44)) ([3e54571](https://github.com/Penvire/penvire-lab-contracts/commit/3e545712ae369b33e76ad5c01d595fbcf5322498))
+
 ## [0.2.0](https://github.com/Penvire/penvire-lab-contracts/compare/openapi-identity-v0.1.0...openapi-identity-v0.2.0) (2026-11-22)
 
 
