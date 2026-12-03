@@ -1,14 +1,13 @@
 openapi: 3.1.0
 info:
   title: Penvire Lab Identity
-  version: 0.2.0
+  version: 0.2.1
   description: >-
     The lab's own OpenID provider: a standard OpenID Connect provider for the
-    Authorization Code flow with PKCE (OpenID Connect Core 1.0, RFC 6749,
-    RFC 7636). Clients discover the endpoints from the discovery document and
-    should not hardcode their paths. How Identity signs users in (its login
-    and account pages, second factors, passkeys) is not part of this
-    contract.
+    Authorization Code flow with PKCE (OpenID Connect Core 1.0, RFC 6749, RFC
+    7636). Clients discover the endpoints from the discovery document and should
+    not hardcode their paths. How Identity signs users in (its login and account
+    pages, second factors, passkeys) is not part of this contract.
   license:
     name: Apache-2.0
     identifier: Apache-2.0
@@ -21,8 +20,7 @@ tags:
   - name: OAuth
     description: >-
       Authorization and token endpoints. Clients are currently public and use
-      PKCE (`S256`), with no client secrets
-      (`token_endpoint_auth_method=none`).
+      PKCE (`S256`), with no client secrets (`token_endpoint_auth_method=none`).
 paths:
   /.well-known/openid-configuration:
     get:
@@ -63,12 +61,12 @@ paths:
       operationId: authorize
       summary: Authorization endpoint
       description: >-
-        Authorization Code flow with PKCE (OpenID Connect Core §3.1.2,
-        RFC 7636). Identity signs the user in on its own pages if needed and
-        then redirects to `redirect_uri` with the code. Parameters the
-        protocol requires are marked "Required" but declared optional here:
-        a missing or invalid parameter must lead to an OAuth error, not to a
-        framework validation error.
+        Authorization Code flow with PKCE (OpenID Connect Core §3.1.2, RFC
+        7636). Identity signs the user in on its own pages if needed and then
+        redirects to `redirect_uri` with the code. Parameters the protocol
+        requires are marked "Required" but declared optional here: a missing or
+        invalid parameter must lead to an OAuth error, not to a framework
+        validation error.
       tags:
         - OAuth
       x-penvire-audience: protocol
@@ -100,8 +98,8 @@ paths:
       summary: Authorization endpoint (form post)
       description: >-
         The same as `GET /authorize`, with the parameters form-encoded in the
-        body (OpenID Connect Core §3.1.2.1). Answers with `303 See Other`
-        (RFC 9700 §4.12) so browsers follow the redirect with `GET`.
+        body (OpenID Connect Core §3.1.2.1). Answers with `303 See Other` (RFC
+        9700 §4.12) so browsers follow the redirect with `GET`.
       tags:
         - OAuth
       x-penvire-audience: protocol
@@ -123,9 +121,9 @@ paths:
       summary: Token endpoint
       description: >-
         Exchanges an authorization code and its PKCE code verifier for tokens
-        (RFC 6749 §4.1.3, RFC 7636 §4.5, OpenID Connect Core §3.1.3). Fields
-        the grant requires are marked "Required" but declared optional here,
-        so a missing one yields `invalid_request` (RFC 6749 §5.2).
+        (RFC 6749 §4.1.3, RFC 7636 §4.5, OpenID Connect Core §3.1.3). Fields the
+        grant requires are marked "Required" but declared optional here, so a
+        missing one yields `invalid_request` (RFC 6749 §5.2).
       tags:
         - OAuth
       x-penvire-audience: protocol
@@ -156,7 +154,9 @@ paths:
             (`invalid_client`, RFC 6749 §5.2).
           headers:
             WWW-Authenticate:
-              description: Authentication challenge matching the scheme the client used (RFC 6749 §5.2).
+              description: >-
+                Authentication challenge matching the scheme the client used
+                (RFC 6749 §5.2).
               required: true
               schema:
                 type: string
@@ -317,7 +317,9 @@ components:
         `error_description` and, if given, `state`.
       headers:
         Location:
-          description: Identity's login page, or the client's redirect URI with the response parameters.
+          description: >-
+            Identity's login page, or the client's redirect URI with the
+            response parameters.
           required: true
           schema:
             type: string
@@ -354,8 +356,7 @@ components:
       type: object
       description: >-
         The authorization request parameters, form-encoded. See the query
-        parameters of `GET /authorize` for their meaning and which are
-        required.
+        parameters of `GET /authorize` for their meaning and which are required.
       properties:
         scope:
           type: string
@@ -408,7 +409,9 @@ components:
           description: Required. The client the code was issued to.
         code_verifier:
           type: string
-          description: Required. The PKCE code verifier, 43 to 128 characters (RFC 7636 §4.1).
+          description: >-
+            Required. The PKCE code verifier, 43 to 128 characters (RFC 7636
+            §4.1).
     TokenResponse:
       type: object
       description: Successful token response (RFC 6749 §5.1, OpenID Connect Core §3.1.3.3).
@@ -428,7 +431,9 @@ components:
           description: Lifetime of the access token in seconds.
         id_token:
           type: string
-          description: The ID token; always present when the request had the `openid` scope.
+          description: >-
+            The ID token; always present when the request had the `openid`
+            scope.
         scope:
           type: string
           description: The granted scopes, when they differ from the requested ones.
@@ -505,8 +510,8 @@ components:
         authorization_response_iss_parameter_supported:
           type: boolean
           description: >-
-            Whether authorization responses include the `iss` parameter
-            (RFC 9207 §3). Always `true` for Identity.
+            Whether authorization responses include the `iss` parameter (RFC
+            9207 §3). Always `true` for Identity.
         dpop_signing_alg_values_supported:
           type: array
           items:
