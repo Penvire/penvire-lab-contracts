@@ -1,0 +1,18 @@
+{
+  "openapi/identity": "0.0.0",
+  "openapi/credentials": "0.0.0",
+  "openapi/tenant": "0.0.0",
+  "openapi/engagement": "0.0.0",
+  "openapi/evidence": "0.0.0",
+  "openapi/audit": "0.0.0",
+  "openapi/reports": "0.0.0",
+  "openapi/bff": "0.0.0",
+  "asyncapi/identity": "0.0.0",
+  "asyncapi/credentials": "0.0.0",
+  "asyncapi/tenant": "0.0.0",
+  "asyncapi/engagement": "0.0.0",
+  "asyncapi/evidence": "0.0.0",
+  "asyncapi/audit": "0.0.0",
+  "asyncapi/reports": "0.0.0",
+  "fga": "0.0.0"
+}
