@@ -1,0 +1,205 @@
+name: Tenant memberships, custom roles, third-party apps, policy revisions, and suspension
+model_file: ./fga.mod
+
+tuples:
+  # Active tenant A
+  - user: user:owner_a
+    relation: member
+    object: tenant:A
+  - user: user:owner_a
+    relation: owner_role
+    object: tenant:A
+  - user: user:staff_a
+    relation: member
+    object: tenant:A
+  - user: user:guest_a
+    relation: guest
+    object: tenant:A
+  - user: service_account:ci_a
+    relation: machine
+    object: tenant:A
+  - user: internal_service:audit_svc
+    relation: internal_reader
+    object: tenant:A
+  - user: app:partner_report
+    relation: installed_app
+    object: tenant:A
+  - user: tenant:A
+    relation: active
+    object: policy_revision:A_v2
+
+  # Teams and custom roles in tenant A
+  - user: tenant:A
+    relation: tenant
+    object: team:red_team
+  - user: user:staff_a
+    relation: member
+    object: team:red_team
+  - user: tenant:A
+    relation: tenant
+    object: role:qa_reviewer
+  - user: team:red_team#member
+    relation: assignee
+    object: role:qa_reviewer
+  - user: tenant:A
+    relation: tenant
+    object: role:all_staff_base
+  - user: tenant:A#member
+    relation: assignee
+    object: role:all_staff_base
+  - user: tenant:A
+    relation: tenant
+    object: role:ci_uploader
+  - user: service_account:ci_a
+    relation: assignee
+    object: role:ci_uploader
+
+  # Removed staff member with stale owner_role still present
+  - user: user:ex_owner
+    relation: owner_role
+    object: tenant:A
+
+  # Suspended tenant B (4-tuple wildcard suspension)
+  - user: user:owner_b
+    relation: member
+    object: tenant:B
+  - user: user:owner_b
+    relation: owner_role
+    object: tenant:B
+  - user: user:guest_b
+    relation: guest
+    object: tenant:B
+  - user: service_account:ci_b
+    relation: machine
+    object: tenant:B
+  - user: app:partner_report
+    relation: installed_app
+    object: tenant:B
+  - user: user:*
+    relation: suspended
+    object: tenant:B
+  - user: service_account:*
+    relation: suspended
+    object: tenant:B
+  - user: internal_service:*
+    relation: suspended
+    object: tenant:B
+  - user: app:*
+    relation: suspended
+    object: tenant:B
+
+tests:
+  - name: Active principal gates separate staff, guests, and service accounts
+    check:
+      - user: user:owner_a
+        object: tenant:A
+        assertions:
+          owner: true
+          active_member: true
+          active_participant: true
+          active_non_guest: true
+          active_any: true
+      - user: user:staff_a
+        object: tenant:A
+        assertions:
+          owner: false
+          active_member: true
+          active_participant: true
+          active_non_guest: true
+          active_any: true
+      - user: user:guest_a
+        object: tenant:A
+        assertions:
+          active_member: false
+          active_non_guest: false
+          active_participant: true
+          active_any: true
+      - user: service_account:ci_a
+        object: tenant:A
+        assertions:
+          active_member: false
+          active_participant: false
+          active_machine: true
+          active_non_guest: true
+          active_any: true
+
+  - name: Single-tuple member removal severs owner and all-staff baseline role
+    check:
+      - user: user:ex_owner
+        object: tenant:A
+        assertions:
+          owner: false
+          active_member: false
+      - user: user:ex_owner
+        object: role:all_staff_base
+        assertions:
+          assignee: false
+
+  - name: Custom roles resolve team members, all-staff baseline, and service accounts
+    check:
+      - user: user:staff_a
+        object: role:qa_reviewer
+        assertions:
+          assignee: true
+      - user: user:owner_a
+        object: role:qa_reviewer
+        assertions:
+          assignee: false
+      - user: user:staff_a
+        object: role:all_staff_base
+        assertions:
+          assignee: true
+      - user: user:guest_a
+        object: role:all_staff_base
+        assertions:
+          assignee: false
+      - user: service_account:ci_a
+        object: role:ci_uploader
+        assertions:
+          assignee: true
+
+  - name: Third-party apps only reach active tenants where installed
+    check:
+      - user: app:partner_report
+        object: tenant:A
+        assertions:
+          active_app: true
+      - user: app:uninstalled_partner
+        object: tenant:A
+        assertions:
+          active_app: false
+      - user: app:partner_report
+        object: tenant:B
+        assertions:
+          active_app: false
+
+  - name: Atomic 4-tuple tenant suspension halts staff, guests, machines, and apps
+    check:
+      - user: user:owner_b
+        object: tenant:B
+        assertions:
+          active_member: false
+          active_participant: false
+          active_any: false
+      - user: user:guest_b
+        object: tenant:B
+        assertions:
+          active_participant: false
+          active_any: false
+      - user: service_account:ci_b
+        object: tenant:B
+        assertions:
+          active_machine: false
+          active_non_guest: false
+          active_any: false
+
+  - name: Policy revision marker matches only current revision
+    check:
+      - user: tenant:A
+        object: policy_revision:A_v2
+        assertions:
+          active: true
+      - user: tenant:A
+        object: policy_revision:A_v1
+        assertions:
+          active: false
