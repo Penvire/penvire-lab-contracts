@@ -1,0 +1,8 @@
+module core
+
+# Shared principal types across all Penvire services.
+# Always use immutable internal UUIDv7 IDs for user/service_account, registered azp for internal_service/app.
+type user
+type service_account
+type internal_service
+type app

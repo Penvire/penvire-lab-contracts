@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>OpenFGA · Penvire Lab</title>
+<script src="../assets/theme.js"></script>
+<link rel="stylesheet" href="../assets/site.css">
+{{header}}
+<main class="container fga-reference">
+  <section class="hero">
+    <h1>Authorization · OpenFGA</h1>
+    <p>Modular authorization model from <code>main</code>, organized per service domain (<code>fga.mod</code> schema 1.2).</p>
+    <div class="service-actions">
+      <button class="button primary" type="button" id="copy-dsl">Copy compiled DSL</button>
+      <a class="button" href="https://fga-lens.siddhantkhare.com" target="_blank" rel="noopener noreferrer">Open FGA Lens</a>
+      <a class="button" href="./model.fga" download>Compiled model (.fga)</a>
+      <a class="button" href="./model.json" download>Compiled model (.json)</a>
+      <a class="button" href="./fga.mod" download>Model manifest</a>
+      {{downloads}}
+    </div>
+  </section>
+  <section>
+    <h2>Try the model locally</h2>
+    <p>Run the full test suites from the <code>fga/</code> directory without starting a server:</p>
+    <pre><code>bash fga/test.sh</code></pre>
+    <p>Or test a single suite directly with the OpenFGA CLI (for example <code>tenant.fga.yaml</code>):</p>
+    <pre><code>fga model test --tests fga/tenant.fga.yaml</code></pre>
+  </section>
+  {{modules}}
+</main>
+<script>
+  const copyButton = document.getElementById('copy-dsl');
+  copyButton?.addEventListener('click', async () => {
+    try {
+      const response = await fetch('./model.fga');
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      await navigator.clipboard.writeText(await response.text());
+      copyButton.textContent = 'Copied compiled DSL';
+      setTimeout(() => { copyButton.textContent = 'Copy compiled DSL'; }, 2000);
+    } catch {
+      copyButton.textContent = 'Copy failed — download .fga';
+    }
+  });
+</script>
+</html>

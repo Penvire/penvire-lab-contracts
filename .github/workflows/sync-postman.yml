@@ -1,0 +1,66 @@
+name: Sync Postman Workspace
+
+on:
+  workflow_call:
+  workflow_dispatch:
+    inputs:
+      source:
+        description: Spec source to import (released tags or current main working tree)
+        required: false
+        default: released
+        type: choice
+        options:
+          - released
+          - head
+
+permissions:
+  contents: read
+
+concurrency:
+  group: sync-postman
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+
+      - name: Install contract tools
+        run: |
+          corepack enable pnpm
+          pnpm install --frozen-lockfile
+
+      - name: Build bundled OpenAPI specs
+        env:
+          SPEC_SOURCE: ${{ inputs.source || 'released' }}
+        run: node generator/public-api/build.mjs "$SPEC_SOURCE"
+
+      - name: Sync service and public-api specs to Postman
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          POSTMAN_API_KEY: ${{ secrets.POSTMAN_API_KEY }}
+          POSTMAN_WORKSPACE_ID: ${{ vars.POSTMAN_WORKSPACE_ID }}
+          POSTMAN_API_URL: https://api.getpostman.com
+          POSTMAN_IDENTITY_BASE_URL: ${{ vars.POSTMAN_IDENTITY_BASE_URL || 'https://auth.penvire.localhost:8443' }}
+          POSTMAN_PUBLIC_API_BASE_URL: ${{ vars.POSTMAN_PUBLIC_API_BASE_URL || 'https://api.penvire.localhost:8443' }}
+          POSTMAN_CLIENT_ID: ${{ vars.POSTMAN_CLIENT_ID || 'penvire-postman' }}
+          POSTMAN_REDIRECT_URI: ${{ vars.POSTMAN_REDIRECT_URI || 'https://oauth.pstmn.io/v1/callback' }}
+        run: |
+          if [[ -z "$POSTMAN_API_KEY" || -z "$POSTMAN_WORKSPACE_ID" ]]; then
+            if [[ "$EVENT_NAME" == "workflow_dispatch" ]]; then
+              echo "::error::Set secret POSTMAN_API_KEY and variable POSTMAN_WORKSPACE_ID before running Postman sync."
+              exit 1
+            fi
+            echo "::notice::Skipping Postman sync: POSTMAN_API_KEY or POSTMAN_WORKSPACE_ID is not configured."
+            exit 0
+          fi
+          node generator/postman/sync.mjs

@@ -1,0 +1,44 @@
+module tenant
+
+# Zero-lag validity marker for versioned TenantAuthPolicy revisions.
+type policy_revision
+  relations
+    define active: [tenant]
+
+# Teams belong to exactly one tenant (enforced in Postgres before tuple writes).
+type team
+  relations
+    define tenant: [tenant]
+    define member: [user]
+
+# Custom roles belong to one tenant and bind assignees (users, teams, all staff, or service accounts)
+# to capability relations added by each service module.
+type role
+  relations
+    define tenant: [tenant]
+    define assignee: [user, team#member, tenant#member, service_account]
+
+type tenant
+  relations
+    # Direct-only single-tuple kill switches per principal class.
+    define member: [user]
+    define guest: [user]
+    define machine: [service_account]
+    # Explicit narrow grant for autonomous internal workloads.
+    define internal_reader: [internal_service]
+    # Third-party (custom/partner) OAuth apps explicitly installed into this tenant.
+    define installed_app: [app]
+    # 4-tuple atomic suspension kill switch (user:*, service_account:*, internal_service:*, app:*).
+    define suspended: [user:*, service_account:*, internal_service:*, app:*]
+
+    # Root owner cannot outlive direct member removal.
+    define owner_role: [user]
+    define owner: owner_role and member
+
+    # Active principal-class gates reused by service modules via `from tenant`.
+    define active_member: member but not suspended
+    define active_participant: (member or guest) but not suspended
+    define active_machine: machine but not suspended
+    define active_non_guest: (member or machine) but not suspended
+    define active_any: (member or guest or machine) but not suspended
+    define active_app: installed_app but not suspended

@@ -1,0 +1,6 @@
+# The authorization endpoint answers with redirects only (RFC 6749 §4.1.1):
+# to Identity's login page, or back to the client.
+openapi/identity/openapi.yaml:
+  operation-2xx-response:
+    - '#/paths/~1authorize/get/responses'
+    - '#/paths/~1authorize/post/responses'

@@ -1,0 +1,57 @@
+{
+  "type": "record",
+  "name": "AuditRecorded",
+  "doc": "A service recorded a security-relevant action: who did what to which resource, and with what outcome (ADR 0006 in penvire-lab-backend). The event's time is when the action ended; tenant-scoped actions carry the `tenantid` attribute.",
+  "fields": [
+    { "name": "action", "type": "string", "doc": "`<service>.<resource>.<verb>`, for example `evidence.item.download`." },
+    {
+      "name": "outcome",
+      "type": {
+        "type": "enum",
+        "name": "AuditOutcome",
+        "doc": "`DENIED`: refused by an authorization or validation rule. `FAILED`: an error stopped it.",
+        "symbols": ["SUCCESS", "DENIED", "FAILED"]
+      },
+      "doc": "How the action ended."
+    },
+    {
+      "name": "actorType",
+      "type": {
+        "type": "enum",
+        "name": "AuditActorType",
+        "doc": "`USER`: human user (interactive or via personal API token). `SERVICE_ACCOUNT`: tenant-owned CI/scanner service account. `INTERNAL_SERVICE`: autonomous internal workload. `SYSTEM`: background task without an external caller. `ANONYMOUS`: unauthenticated caller.",
+        "symbols": ["USER", "SERVICE_ACCOUNT", "INTERNAL_SERVICE", "SYSTEM", "ANONYMOUS"]
+      },
+      "doc": "Principal class of the actor."
+    },
+    { "name": "actorId", "type": ["null", "string"], "doc": "Immutable internal `user_id` (UUIDv7), `sa_id`, or registered internal service `azp`; null for `SYSTEM` and `ANONYMOUS`." },
+    { "name": "clientId", "type": ["null", "string"], "doc": "Issuing OAuth client (`azp`) a user acted through, when present." },
+    { "name": "credType", "type": ["null", "string"], "doc": "Credential class used (`idp`, `api`, `sa`, `federated`), or null." },
+    { "name": "credId", "type": ["null", "string"], "doc": "Session ID, token ID, or versioned CI trust-rule generation (`tr_id_vRev`), or null." },
+    { "name": "prov", "type": ["null", "string"], "doc": "Opaque per-exchange provenance ID for federated CI tokens, or null." },
+    { "name": "idpAlias", "type": ["null", "string"], "doc": "External IdP broker alias when authenticated via corporate SSO, or null." },
+    { "name": "jti", "type": ["null", "string"], "doc": "JWT ID (`jti`) of the presented token, or null." },
+    { "name": "executorId", "type": ["null", "string"], "doc": "Internal workload ID executing deferred work on behalf of `actorId`, or null." },
+    { "name": "targetType", "type": "string", "doc": "The kind of resource acted on, for example `evidence` or `trust-registration`." },
+    { "name": "targetId", "type": ["null", "string"], "doc": "The resource's ID; null when the action was refused before a resource existed." },
+    { "name": "reason", "type": ["null", "string"], "doc": "A machine-readable reason code for `DENIED` and `FAILED`, for example `insufficient_scope` or `interrupted_revoked`." },
+    {
+      "name": "changes",
+      "type": {
+        "type": "array",
+        "items": {
+          "type": "record",
+          "name": "AuditChange",
+          "doc": "One field the action changed.",
+          "fields": [
+            { "name": "fieldPath", "type": "string", "doc": "The field's path; nested fields use dotted paths." },
+            { "name": "oldValue", "type": ["null", "string"], "doc": "The value before, as JSON text; null when not recorded." },
+            { "name": "newValue", "type": ["null", "string"], "doc": "The value after, as JSON text; null when not recorded." }
+          ]
+        }
+      },
+      "default": [],
+      "doc": "The fields the action changed; a field recorded by path alone has both values null."
+    }
+  ]
+}

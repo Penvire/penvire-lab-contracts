@@ -1,0 +1,11 @@
+# Every workload that may appear in x-penvire-callers, as `<name>: description`.
+# `service` operations must list the workloads allowed to call them (ADR 0001).
+workloads:
+  identity: The lab's hand-built OpenID provider (replaced by stock Keycloak in PROD).
+  credentials: Thin STS for GitHub OIDC token exchange, service accounts, and API tokens.
+  tenant: Tenants, memberships, external identity mappings, and tenant auth policies.
+  engagement: Engagements and assignments.
+  evidence: Evidence storage, streaming downloads, and restricted clearance.
+  audit: The audit trail.
+  reports: Async report generation and bulk exports.
+  bff: Backend for the web client.

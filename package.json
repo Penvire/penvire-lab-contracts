@@ -1,0 +1,26 @@
+{
+  "name": "penvire-lab-contract-tools",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@12.9.0",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "lint": "sh -c 'files=$(ls openapi/*/openapi.yaml 2>/dev/null || true); if [ -n \"$files\" ]; then redocly lint $files; fi' && node generator/asyncapi/lint.mjs",
+    "test": "node --test generator/redocly/test/*.test.js generator/compat/test/*.test.js generator/public-api/test/*.test.js generator/asyncapi/test/*.test.js generator/swagger-site/test/*.test.js generator/postman/test/*.test.js",
+    "public-api": "node generator/public-api/build.mjs",
+    "swagger-site": "node generator/swagger-site/build.mjs",
+    "postman:sync": "node generator/postman/sync.mjs",
+    "breaking": "node generator/compat/breaking.mjs",
+    "events:generator-hash": "node generator/asyncapi/lint.mjs --update-generator-hash"
+  },
+  "devDependencies": {
+    "@asyncapi/avro-schema-parser": "3.1.0",
+    "@asyncapi/parser": "3.6.6",
+    "swagger-ui-dist": "5.36.0",
+    "@redocly/cli": "2.84.0",
+    "typescript": "7.0.2",
+    "yaml": "2.9.1"
+  }
+}
