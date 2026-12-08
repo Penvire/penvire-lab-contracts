@@ -1,0 +1,14 @@
+# Every scope an operation may require, as `<resource>:<capability>: description`.
+# `api` operations must list at least one of these in x-penvire-scopes (ADR 0001).
+scopes:
+  engagement:read: View engagement metadata and lists within the active tenant.
+  engagement:write: Create, update, assign, or close engagements within the active tenant.
+  evidence:read: List and download evidence items within authorized engagements.
+  evidence:upload: Upload evidence artifacts to authorized engagements.
+  evidence:delete: Delete evidence items from authorized engagements.
+  report:read: View and download engagement reports.
+  report:publish: Publish engagement reports to stakeholders.
+  tenant:read: View tenant metadata, members, and policy settings.
+  tenant:admin: Manage tenant members, roles, policies, and suspension.
+  audit:read: Query tenant audit logs.
+  credential:manage: Manage personal API tokens, tenant service accounts, and CI trust registrations.
